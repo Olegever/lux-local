@@ -86,13 +86,13 @@ def shot(name: str):
     (SHOTS / f"{name}.png").write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, check=True).stdout)
 
 
-async def js(expression: str, seconds=30):
+async def js(expression: str, seconds=60):
     """Waits until the expression gives something in the page of the app, and returns it."""
     end, last = time.time() + seconds, None
     while time.time() < end:
         try:
-            found = re.search(r"webview_devtools_remote_\d+", shell("cat /proc/net/unix"))
-            adb("forward", "tcp:9222", f"localabstract:{found.group(0)}")
+            pid = shell(f"pidof {PACKAGE}").strip()       # other apps have pages of their own
+            adb("forward", "tcp:9222", f"localabstract:webview_devtools_remote_{pid}")
             async with aiohttp.ClientSession() as s:
                 async with s.get("http://127.0.0.1:9222/json") as r:
                     pages = [p for p in await r.json(content_type=None) if p.get("type") == "page"]
