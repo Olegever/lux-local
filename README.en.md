@@ -29,6 +29,7 @@ Reads the Wi-Fi dongle over your home network, keeps the history at home,<br>sho
 
 ## Features
 
+- **Finds the dongle by itself.** At the first setup, and when the router gives the dongle another address.
 - **Fully local.** The gateway reads and controls the inverter right in your home network, with no cloud and nobody else's servers. The weather forecast and phone notifications use the internet, and only you turn them on. The dongle itself keeps sending data to the vendor's cloud [until you block its internet access](#how-it-works).
 - **Everything on one screen.** Solar, battery, grid, EPS and home, split by phase R, S, T.
 - **Solar forecast.** What your panels will give today and tomorrow, and how far to charge the battery overnight. [More](#solar-forecast).

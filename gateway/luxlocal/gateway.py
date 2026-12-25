@@ -35,6 +35,8 @@ class Gateway:
         self.switches = self._restore_switches()
         self.current = CurrentWatch()
         self.notifier = None            # phone notifications (set by __main__); the gateway works without it
+        self.finder = None              # looks for a dongle that got another address (wizard.follow, set by __main__)
+        self._lost = 0                  # failed connections in a row
         self.status = {"link": "starting", "since": time.time(), "last_ok": None, "errors": 0, "cycles": 0}
         self._stable_link = None        # last of online/error: "link restored" needs error -> (connecting) -> online
         self.listeners: set[asyncio.Queue] = set()
@@ -136,14 +138,15 @@ class Gateway:
         return getattr(self.link, "needs_setup", False)
 
     @contextlib.asynccontextmanager
-    async def link_free(self):
-        """No poll and no write runs inside, and the dongle's only connection is released."""
+    async def link_free(self, wake: bool = True):
+        """No poll and no write runs inside, and the dongle's only connection is released. wake: poll again right after."""
         async with self.write_lock, self._link_use:
             await self.link.close()
             try:
                 yield
             finally:
-                self._wake.set()
+                if wake:
+                    self._wake.set()
 
     async def use_link(self, link, settings: dict, ident: dict | None = None, held: bool = False):
         """Take new connection settings; link = one already connected with them, or None to connect in the next cycle."""
@@ -198,14 +201,31 @@ class Gateway:
                     log.exception("recording link error")
                 await self.link.close()
                 self._notify()
+                if await self._find_moved():
+                    backoff = 5.0
+                    continue
                 await self._sleep(backoff)
                 backoff = min(backoff * 2, 120.0)
         await self.link.close()
 
+    async def _find_moved(self) -> bool:
+        if not self.finder or not self._lost or self._stop.is_set():
+            return False
+        try:
+            return await self.finder(self._lost)
+        except Exception as e:                # never die
+            log.warning("search for the dongle: %s: %s", type(e).__name__, e)
+            return False
+
     async def _connect(self):
         self._set_link("connecting")
         self.proven = not getattr(self.link, "identify", False)
-        await self.link.connect()
+        try:
+            await self.link.connect()
+        except Exception:
+            self._lost += 1
+            raise
+        self._lost = 0
         if getattr(self.link, "identify", False):
             try:
                 self.set_model(await models.read_ident(self.link))

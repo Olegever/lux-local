@@ -16,7 +16,7 @@ Want to look around first? The [demo](from-source.en.md#demo-without-an-inverter
 - **A LuxPower inverter with a Wi-Fi dongle** that is already connected to your home Wi-Fi. If the LuxPower app shows your inverter, it is.
 - **A computer that is always on**, in the same home network: Windows 10 or 11, Linux, a 64-bit Raspberry Pi or a NAS. While it is off or asleep, no history is stored.
 - **Two serial numbers, 10 letters and digits each:** of the dongle and of the inverter. They are usually on the labels of the devices themselves.
-- **The dongle's address in your network**, such as `192.168.1.50`. The setup page can look for it; otherwise it is in your router's list of devices. Reserve this address for the dongle in the router, or it may change after a restart.
+- **The dongle's address in your network**, such as `192.168.1.50`. The setup page can look for it; otherwise it is in your router's list of devices. It may change after a restart of the router. The gateway then looks for the dongle itself, but it is safer to reserve the address for the dongle in the router.
 
 The dongle accepts **one** local connection. Close every other program that reads the inverter at home, and do not use the local mode of the LuxPower app while the gateway runs.
 
@@ -36,7 +36,7 @@ A fresh install only reads the inverter. It cannot change anything until you [al
 
 1. On the computer with the gateway, open http://127.0.0.1:48890. A computer without a screen is opened from another device with a [one-time code](access.en.md#a-computer-without-a-screen).
 2. Create a password of at least 12 characters. A few random words work best. The same password is used on every device.
-3. Press **Find**. If the dongle is not found, enter its address from the router.
+3. The page looks for the dongle in the home network by itself; press **Find** to search again. If the dongle is not found, enter its address from the router.
 4. Enter both serial numbers and press **Check and save**. The check takes a few seconds.
 5. Press **Open the dashboard**. The first numbers appear within a minute. Charts fill up from this moment: older history cannot be read from the dongle.
 
@@ -130,7 +130,7 @@ To remove the gateway altogether: on Windows uninstall LuxLocal under "Installed
 | **The dongle did not answer** | Check the address and both numbers. Close the local mode of the LuxPower app and any other program that reads the inverter |
 | **The dongle did not accept the encrypted connection** | Check the dongle's serial number. Old dongles without encryption are not supported yet |
 | Everything is right, but there is still no answer | Unplug the dongle, wait half a minute and plug it back in |
-| Data stopped after it had worked | The gateway reconnects by itself. If it does not within 10 minutes, check whether the dongle got a new address in the router |
+| Data stopped after it had worked | The gateway reconnects by itself and, if the router gave the dongle another address, finds it (the search repeats every 10 minutes, later once an hour). If that does not help, check the address in the router |
 | Raw registers instead of readings | Your model has no checked map yet. Download the file for the developers on that page and [send it to us](from-source.en.md#a-new-inverter-model): it has no serial number |
 | The phone does not open the home address | Use `https`, not `http`, and port 48891. On Windows, mark the network as private |
 | No notifications | See what the Notifications page says. The address must have a trusted certificate |
