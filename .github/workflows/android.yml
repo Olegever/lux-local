@@ -45,23 +45,6 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: python android/test/e2e.py
-      - run: pip install -q pillow
-        if: always()
-      - name: hand over app (temporary)
-        if: always()
-        run: python3 .github/handover.py apk 0
-      - name: hand over app 2 (temporary)
-        if: always()
-        run: python3 .github/handover.py apk 1
-      - name: hand over screens 1 (temporary)
-        if: always()
-        run: python3 .github/handover.py shots 0
-      - name: hand over screens 2 (temporary)
-        if: always()
-        run: python3 .github/handover.py shots 1
-      - name: hand over screens 3 (temporary)
-        if: always()
-        run: python3 .github/handover.py shots 2
       - uses: actions/upload-artifact@v7
         if: always()
         with:
