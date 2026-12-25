@@ -53,6 +53,8 @@ If the check fails only because the inverter is switched off now, press **Save w
 3. The browser warns once that it does not know the certificate, because the gateway made it itself. Choose **Advanced** and continue to the site.
 4. Log in with the password and add the page to the home screen from the browser menu.
 
+On Android you can install [the app](android.en.md) instead. It does not receive notifications yet, those still need the browser.
+
 This works at home only. To open the dashboard from anywhere, and to get notifications, use [Tailscale](access.en.md#from-anywhere-and-for-notifications).
 
 > [!CAUTION]
