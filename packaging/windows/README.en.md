@@ -6,7 +6,7 @@ You need 64-bit Windows 10 or 11. Python does not have to be installed, it is in
 
 ## Install
 
-1. Run `LuxLocal-Setup-….exe` and allow administrator rights. The file is not signed yet, so Windows may show a blue warning: **More info**, then **Run anyway**.
+1. Download `LuxLocal-Setup-….exe` from the [latest release](https://github.com/Olegever/lux-local/releases/latest), run it and allow administrator rights. The file is not signed yet, so Windows may show a blue warning: **More info**, then **Run anyway**.
 2. The gateway runs as the **LuxLocal** service: it starts with Windows even if nobody has signed in.
 3. Open **LuxLocal** in the Start menu and create a password. The page then helps to find the dongle and checks the connection. You need the serial numbers of the dongle and the inverter.
 4. To open the dashboard on a phone, allow **Access from the home network** there. The address is `https://<computer address>:48891`. The network must be marked as private in Windows.
@@ -34,4 +34,4 @@ Next: [what to do after installing](../../docs/guide.en.md#2-connect-to-the-inve
     packaging\windows\build.ps1      # Inno Setup 6 and Python 3.14; the result is in dist\
     packaging\windows\smoke.ps1      # full check, only on a clean Windows you do not mind losing
 
-GitHub does this for every change; the file is in the results of the **Packages** run. Inside: Python for Windows, [WinSW](https://github.com/winsw/winsw) (runs the gateway as a service) and the libraries from `requirements.txt`.
+GitHub does this for every change; the file is in the results of the **Packages** run. When `main` gets a new version (`__version__` in `gateway/luxlocal/__init__.py`), the same run puts the installer into the [releases](https://github.com/Olegever/lux-local/releases/latest). Inside: Python for Windows, [WinSW](https://github.com/winsw/winsw) (runs the gateway as a service) and the libraries from `requirements.txt`.

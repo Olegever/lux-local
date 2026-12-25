@@ -1,5 +1,6 @@
 name: Packages
-# Builds and tries out the Docker image and the Windows installer. Nothing is published: the files are attached to the run.
+# Builds and tries out the Docker image and the Windows installer; the files are attached to the run.
+# On main, a version that has no release yet also gets one, with the installer (see the release job).
 on:
   push:
     branches: [main]
@@ -58,3 +59,31 @@ jobs:
           name: windows-installer
           path: dist
           retention-days: 14
+  release:
+    # publishes the installer that passed the test above, once per version (luxlocal.__version__)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [docker, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-installer
+          path: dist
+      - run: |
+          file=$(basename dist/LuxLocal-Setup-*.exe)
+          version=${file#LuxLocal-Setup-}
+          version=${version%.exe}
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "v$version is already released"
+            exit 0
+          fi
+          (cd dist && sha256sum "$file" > "$file.sha256")
+          gh release create "v$version" "dist/$file" "dist/$file.sha256" --target "$GITHUB_SHA" \
+            --title "lux-local $version" --notes-file packaging/windows/release-notes.md
