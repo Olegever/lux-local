@@ -194,11 +194,12 @@ async def main():
         shell("rm -f /sdcard/Download/*", check=False)
         await js("(location.href = '/api/diagnostics?download', true)")
         tap(wait_node(lambda n: n.get("text", "").upper() == "SAVE", "the Save button of the system"))
-        end = time.time() + 30
-        while time.time() < end and "lux" not in shell("ls /sdcard/Download", check=False).lower():
+        end, name, size = time.time() + 60, "", 0
+        while time.time() < end and size <= 200:          # the system creates the file empty, the app fills it
             await asyncio.sleep(1)
-        name = shell("ls /sdcard/Download").strip().splitlines()[0]
-        assert int(shell(f"stat -c %s '/sdcard/Download/{name}'")) > 200, "the saved report is empty"
+            name = (shell("ls /sdcard/Download", check=False).strip().splitlines() or [""])[0]
+            size = int(shell(f"stat -c %s '/sdcard/Download/{name}'", check=False).strip() or 0) if name else 0
+        assert size > 200, f"the report was not saved: {name!r}, {size} bytes"
         done(f"a file downloads with the session and the pinned key: {name}")
 
         gw.close()
