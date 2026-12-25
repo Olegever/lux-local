@@ -14,7 +14,8 @@ RULES = {
     "Tailscale name": r"\b[\w-]+\.[\w-]+\.ts\.net\b",
     "local path": r"[A-Za-z]:\\{1,2}(?:Users|Claude|Codex)\b|/home/\w+",
 }
-ALLOWED = {"XX00000000", "192.168.1.50", "pc.example.ts.net", "10.10.10.1"}     # examples, and every dongle's own hotspot
+ALLOWED = {"XX00000000", "192.168.1.50", "pc.example.ts.net", "10.10.10.1",     # examples, and every dongle's own hotspot
+           "10.0.2.2", "172.16.0.1", "172.31.255.254"}                          # the emulator's host, edges of a range
 NEVER = re.compile(r"(^|/)(secrets|data)/|\.(db|token|log|apk|pdf)$|(^|/)config\.json$")
 
 

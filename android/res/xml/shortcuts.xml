@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- long press on the icon -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="address" android:shortcutShortLabel="@string/change_short">
+        <intent android:action="app.luxlocal.CHANGE" android:targetPackage="app.luxlocal" android:targetClass="app.luxlocal.MainActivity" />
+    </shortcut>
+</shortcuts>

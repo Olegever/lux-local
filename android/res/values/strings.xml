@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">lux-local</string>
+    <string name="setup_title">Your gateway</string>
+    <string name="setup_text">Enter the address you open the dashboard with: the Tailscale one, or the home network one, such as 192.168.1.50:48891.</string>
+    <string name="url_hint">name.ts.net or 192.168.1.50:48891</string>
+    <string name="connect">Connect</string>
+    <string name="bad_address">This is not an address of a gateway. It has to start with https.</string>
+    <string name="error_title">The dashboard did not open</string>
+    <string name="no_answer">%1$s does not answer. Check that the computer with the gateway is on and that the phone is at home or connected to Tailscale.</string>
+    <string name="bad_certificate">The certificate of %1$s is not valid. The app does not connect to such an address.</string>
+    <string name="other_key">The key of %1$s is not the one you confirmed. If you reinstalled the gateway, press \u201cAnother address\u201d, change the address and enter it again. Otherwise do not sign in: somebody else may be answering.</string>
+    <string name="not_trusted">The key of %1$s is not confirmed yet.</string>
+    <string name="trust_title">Is this your gateway?</string>
+    <string name="trust_text">On the computer with the gateway open System → Device → Access, then “Key fingerprint”, and compare. Trust it only if they match.\n\n%1$s</string>
+    <string name="trust_yes">They match</string>
+    <string name="cancel">Cancel</string>
+    <string name="retry">Try again</string>
+    <string name="change">Another address</string>
+    <string name="change_short">Gateway address</string>
+    <string name="saved">File saved</string>
+    <string name="not_saved">The file was not saved</string>
+</resources>
