@@ -103,9 +103,11 @@ async def js(expression: str, seconds=30):
                         m = await ws.receive_json(timeout=15)
                         if m.get("id") == 1:
                             break
-            last = m.get("result", {}).get("result", {}).get("value")
-            if last:
-                return last
+            got = m.get("result", {})
+            value = got.get("result", {}).get("value")
+            if value:
+                return value
+            last = json.dumps(got.get("exceptionDetails", {}).get("exception", {}).get("description") or got or m)[:600]
         except Exception as e:      # the page is loading, or the app is just starting
             last = repr(e)
         await asyncio.sleep(1)
@@ -179,7 +181,7 @@ async def main():
         await js(SIGNED_IN)
         await js("(location.hash = 'charts', true)")
         await asyncio.sleep(2)
-        await js("(setFull(true), true)")
+        await js("(document.querySelector('#zFull').click(), true)")
         await js("document.fullscreenElement && innerWidth > innerHeight")
         await asyncio.sleep(2)
         shot("4-chart")
