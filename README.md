@@ -86,7 +86,7 @@ flowchart LR
 
 | Куди | Як | Стан |
 |---|---|---|
-| Windows 10 або 11 | [Встановлювач](packaging/windows/README.md), працює як служба | Перевірено автоматично з імітацією донгла, на звичайному ПК ще ні |
+| Windows 10 або 11 | [Завантажити встановлювач](https://github.com/Olegever/lux-local/releases/latest) · [як встановити](packaging/windows/README.md), працює як служба | Перевірено автоматично з імітацією донгла, на звичайному ПК ще ні |
 | Linux, Raspberry Pi, NAS | [Docker](packaging/docker/README.md) | Перевірено автоматично з імітацією донгла, на справжніх Pi та NAS ще ні |
 | Будь-яка система з Python 3.13+ | [Запуск із коду](docs/from-source.md) | Перевірено зі справжнім інвертором на Windows, лише читання |
 

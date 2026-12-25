@@ -24,7 +24,7 @@
 
 | Ваш комп'ютер | Інструкція |
 |---|---|
-| Windows 10 або 11 | [Встановлювач](../packaging/windows/README.md), працює як служба |
+| Windows 10 або 11 | [Завантажити встановлювач](https://github.com/Olegever/lux-local/releases/latest) · [як встановити](../packaging/windows/README.md), працює як служба |
 | Linux, Raspberry Pi, NAS | [Docker](../packaging/docker/README.md) |
 | Будь-що з Python 3.13 або новішим | [Запуск із коду](from-source.md) |
 

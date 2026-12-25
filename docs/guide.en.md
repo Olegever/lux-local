@@ -24,7 +24,7 @@ The dongle accepts **one** local connection. Close every other program that read
 
 | Your computer | Instructions |
 |---|---|
-| Windows 10 or 11 | [Installer](../packaging/windows/README.en.md), runs as a service |
+| Windows 10 or 11 | [Download the installer](https://github.com/Olegever/lux-local/releases/latest) · [how to install](../packaging/windows/README.en.md), runs as a service |
 | Linux, Raspberry Pi, NAS | [Docker](../packaging/docker/README.en.md) |
 | Anything with Python 3.13 or newer | [From source](from-source.en.md) |
 

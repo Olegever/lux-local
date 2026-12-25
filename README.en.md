@@ -86,7 +86,7 @@ flowchart LR
 
 | Where | How | Status |
 |---|---|---|
-| Windows 10 or 11 | [Installer](packaging/windows/README.en.md), runs as a service | Tested automatically with a simulated dongle, not yet on an ordinary PC |
+| Windows 10 or 11 | [Download the installer](https://github.com/Olegever/lux-local/releases/latest) · [how to install](packaging/windows/README.en.md), runs as a service | Tested automatically with a simulated dongle, not yet on an ordinary PC |
 | Linux, Raspberry Pi, NAS | [Docker](packaging/docker/README.en.md) | Tested automatically with a simulated dongle, not yet on a real Pi or NAS |
 | Anything with Python 3.13+ | [From source](docs/from-source.en.md) | Tested with a real inverter on Windows, reading only |
 
