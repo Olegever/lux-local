@@ -45,31 +45,23 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: python android/test/e2e.py
-      - name: hand over (temporary)
+      - run: pip install -q pillow
         if: always()
-        run: |
-          pip install -q pillow
-          python - <<'PY'
-          import base64, glob, io
-          from PIL import Image
-          def send(name, data):
-              t = base64.b64encode(data).decode()
-              for i in range(0, len(t), 30000):
-                  print(f"::notice title={name} {i // 30000}::{t[i:i + 30000]}")
-          try:
-              send("apk", open("dist/aligned.apk", "rb").read())
-          except OSError:
-              pass
-          shots = [Image.open(f).convert("RGB") for f in sorted(glob.glob("android/build/shots/*.png"))]
-          if shots:
-              w = 300
-              small = [s.resize((w, s.height * w // s.width)) for s in shots]
-              board = Image.new("RGB", (w * len(small) + 8 * (len(small) - 1), max(s.height for s in small)), (255, 0, 255))
-              for i, s in enumerate(small):
-                  board.paste(s, (i * (w + 8), 0))
-              b = io.BytesIO(); board.save(b, "JPEG", quality=60)
-              send("shots", b.getvalue())
-          PY
+      - name: hand over app (temporary)
+        if: always()
+        run: python3 .github/handover.py apk 0
+      - name: hand over app 2 (temporary)
+        if: always()
+        run: python3 .github/handover.py apk 1
+      - name: hand over screens 1 (temporary)
+        if: always()
+        run: python3 .github/handover.py shots 0
+      - name: hand over screens 2 (temporary)
+        if: always()
+        run: python3 .github/handover.py shots 1
+      - name: hand over screens 3 (temporary)
+        if: always()
+        run: python3 .github/handover.py shots 2
       - uses: actions/upload-artifact@v7
         if: always()
         with:
