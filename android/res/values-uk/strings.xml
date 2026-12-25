@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_title">Ваш шлюз</string>
+    <string name="setup_text">Введіть адресу, за якою відкриваєте панель: з Tailscale або з домашньої мережі, наприклад 192.168.1.50:48891.</string>
+    <string name="url_hint">назва.ts.net або 192.168.1.50:48891</string>
+    <string name="connect">Підключитися</string>
+    <string name="bad_address">Це не схоже на адресу шлюзу. Вона має починатися з https.</string>
+    <string name="error_title">Панель не відкрилася</string>
+    <string name="no_answer">%1$s не відповідає. Перевірте, що комп\'ютер зі шлюзом увімкнений, а телефон удома або підключений до Tailscale.</string>
+    <string name="bad_certificate">Сертифікат %1$s недійсний. До такої адреси застосунок не підключається.</string>
+    <string name="other_key">Ключ %1$s не той, який ви підтверджували. Якщо ви перевстановили шлюз, натисніть «Інша адреса», змініть адресу і введіть її знову. Інакше не входьте: відповідати може хтось інший.</string>
+    <string name="not_trusted">Ключ %1$s ще не підтверджений.</string>
+    <string name="trust_title">Це ваш шлюз?</string>
+    <string name="trust_text">На комп\'ютері зі шлюзом відкрийте Система → Прилад → Доступ, далі «Відбиток ключа», і звірте. Довіряйте, лише якщо вони збігаються.\n\n%1$s</string>
+    <string name="trust_yes">Збігаються</string>
+    <string name="cancel">Скасувати</string>
+    <string name="retry">Спробувати ще раз</string>
+    <string name="change">Інша адреса</string>
+    <string name="change_short">Адреса шлюзу</string>
+    <string name="saved">Файл збережено</string>
+    <string name="not_saved">Файл не збережено</string>
+</resources>

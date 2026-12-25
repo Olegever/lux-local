@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the same mark as gateway/web/icon.svg, inside the safe circle of an adaptive icon -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.19" android:scaleY="0.19" android:translateX="5.36" android:translateY="4.98">
+        <path android:pathData="M112,252 L256,126 L400,252 M150,222 V364 A24,24 0 0 0 174,388 H338 A24,24 0 0 0 362,364 V222"
+            android:strokeColor="#74B0FF" android:strokeWidth="28" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M270,212 L210,294 H252 L242,350 L304,268 H262 Z" android:fillColor="#FFC247"
+            android:strokeColor="#FFC247" android:strokeWidth="10" android:strokeLineJoin="round" />
+    </group>
+</vector>

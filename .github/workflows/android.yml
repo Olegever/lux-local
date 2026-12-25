@@ -1,0 +1,55 @@
+name: Android app
+# Builds the app and tries it on an emulator against a test gateway. Nothing is published: the APK is attached to the run,
+# signed with a throwaway key.
+on:
+  push:
+    paths: &paths [android/**, gateway/**, .github/workflows/android.yml]
+  pull_request:
+    paths: *paths
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: gateway/requirements.txt
+      - run: pip install -r gateway/requirements.txt
+      - name: address rules
+        run: |
+          javac -d /tmp/address android/src/app/luxlocal/Address.java android/test/AddressTest.java
+          java -cp /tmp/address app.luxlocal.AddressTest
+      - name: build
+        run: |
+          android/build.sh
+          mkdir dist && cp android/build/lux-local.apk android/build/aligned.apk dist/
+      - name: test build
+        run: DEBUG=1 android/build.sh
+      - name: emulator may use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: python android/test/e2e.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android
+          path: |
+            dist/lux-local.apk
+            android/build/shots
+          retention-days: 14

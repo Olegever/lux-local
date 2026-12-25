@@ -127,6 +127,7 @@ Permission is given only in the file `config.json` on the gateway computer. Ever
 |---|---|
 | Everything step by step, and troubleshooting | [docs/guide.en.md](docs/guide.en.md) |
 | Access from a phone, and a computer without a screen | [docs/access.en.md](docs/access.en.md) |
+| Android app (early version) | [docs/android.en.md](docs/android.en.md) |
 | Changing inverter settings | [docs/control.en.md](docs/control.en.md) |
 | Charge automation and solar forecast | [docs/automation.en.md](docs/automation.en.md) |
 | Running from source, tests, project layout, translations | [docs/from-source.en.md](docs/from-source.en.md) |

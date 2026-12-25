@@ -127,6 +127,7 @@ python -m venv .venv
 |---|---|
 | Усе крок за кроком і розв'язання проблем | [docs/guide.md](docs/guide.md) |
 | Доступ із телефона й комп'ютер без екрана | [docs/access.md](docs/access.md) |
+| Застосунок для Android (рання версія) | [docs/android.md](docs/android.md) |
 | Зміна налаштувань інвертора | [docs/control.md](docs/control.md) |
 | Автоматика заряду й прогноз сонця | [docs/automation.md](docs/automation.md) |
 | Запуск із коду, тести, будова проєкту, переклади | [docs/from-source.md](docs/from-source.md) |

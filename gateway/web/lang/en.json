@@ -617,6 +617,7 @@
   "У демо-режимі шлюз нічого не надсилає на телефон.": "In demo mode the gateway sends nothing to phones.",
   "Сповіщення увімкнено": "Notifications are on",
   "Цей браузер не підтримує сповіщень. Відкрийте сторінку в Chrome на телефоні за адресою https.": "This browser does not support notifications. Open the page in Chrome on the phone, at an https address.",
+  "Застосунок поки не приймає сповіщень. Увімкніть їх, відкривши цю панель у Chrome на телефоні.": "The app does not receive notifications yet. Turn them on by opening this dashboard in Chrome on the phone.",
   "Надіслати пробне": "Send a test",
   "Вимкнути": "Turn off",
   "Браузер заборонив сповіщення для цієї сторінки, тому запит більше не з'являється. Як дозволити:": "The browser has blocked notifications for this page, so it no longer asks. To allow them:",

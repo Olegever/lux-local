@@ -1979,6 +1979,7 @@ async function post(path, body) {
   if (r.status === 401) toLogin();
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j;
 }
+const inApp = () => / lux-local-app$/.test(navigator.userAgent);     // the Android app: its WebView has no web push
 const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && isSecureContext;
 async function loadNotify() {
   try { NTF = await api("/api/notify"); } catch { NTF = null; }
@@ -2040,7 +2041,8 @@ function renderNotify() {
   if (!NTF.enabled) $("#nPhone").replaceChildren(h("p", { class: "nstate" }, T("Сповіщення вимкнено")), h("p", { class: "hint" }, T("У демо-режимі шлюз нічого не надсилає на телефон.")));
   else $("#nPhone").replaceChildren(
     h("p", { class: "nstate" + (me ? " on" : "") }, me ? T("Сповіщення увімкнено") : T("Сповіщення вимкнено")),
-    ...(!canPush() ? [h("p", { class: "hint" }, T("Цей браузер не підтримує сповіщень. Відкрийте сторінку в Chrome на телефоні за адресою https."))]
+    ...(!canPush() ? [h("p", { class: "hint" }, inApp() ? T("Застосунок поки не приймає сповіщень. Увімкніть їх, відкривши цю панель у Chrome на телефоні.")
+      : T("Цей браузер не підтримує сповіщень. Відкрийте сторінку в Chrome на телефоні за адресою https."))]
       : me ? [h("div", { class: "nbtn" }, btn(T("Надіслати пробне"), testPush), btn(T("Вимкнути"), disablePush, " ghost"))]
       : Notification.permission === "denied" ? [h("p", {}, T("Браузер заборонив сповіщення для цієї сторінки, тому запит більше не з'являється. Як дозволити:")),
         h("ol", { class: "nsteps" }, h("li", {}, T("Торкніться значка ліворуч від адреси сторінки (два повзунки).")), h("li", {}, T("Відкрийте «Дозволи» → «Сповіщення» й увімкніть їх.")), h("li", {}, T("Якщо пункт сірий: налаштування телефона → Застосунки → Chrome → Сповіщення → дозволити.")), h("li", {}, T("Поверніться сюди й натисніть кнопку."))),
