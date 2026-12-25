@@ -31,20 +31,28 @@ async function load() {
     $("#host").value = s.dongle_host; $("#dongle").value = s.dongle_serial; $("#inverter").value = s.inverter_serial;
     $("#open").hidden = s.needed; showLan(s.lan);
     if (!s.can_change) { $("#away").hidden = false; for (const e of document.querySelectorAll("#form input, #form button, #lan")) e.disabled = true; }
+    else if (s.needed && !s.dongle_host) search(true);
   } catch (e) { $("#msg").textContent = e.message; }
 }
 
-$("#scan").addEventListener("click", () => busy($("#scan"), T("Шукаю…"), async () => {
+// auto: the page opened with no dongle yet. It does not move the cursor and never replaces what was typed meanwhile.
+const search = (auto) => busy($("#scan"), T("Шукаю…"), async () => {
+  const pick = (a) => { $("#host").value = a; $("#dongle").focus(); };
   $("#scanMsg").textContent = T("Перевіряю домашню мережу, це кілька секунд."); $("#found").hidden = true;
   try {
     const { found, nets } = await call("/scan", {});
-    if (found.length === 1) { $("#host").value = found[0]; $("#scanMsg").textContent = T`Схоже на донгл: ${found[0]}`; $("#dongle").focus(); return; }
+    if (found.length === 1) {
+      $("#scanMsg").textContent = T`Схоже на донгл: ${found[0]}`;
+      if (!auto) pick(found[0]); else if (!$("#host").value) $("#host").value = found[0];
+      return;
+    }
     $("#scanMsg").textContent = found.length ? T("Знайдено кілька пристроїв, оберіть один:")
       : nets.length ? T("Донгл не знайдено. Подивіться його адресу в роутері та впишіть.") : T("Домашню мережу не видно. Впишіть адресу донгла з роутера.");
-    $("#found").replaceChildren(...found.map((a) => { const b = document.createElement("button"); b.type = "button"; b.className = "quiet"; b.textContent = a; b.addEventListener("click", () => { $("#host").value = a; $("#dongle").focus(); }); return b; }));
+    $("#found").replaceChildren(...found.map((a) => { const b = document.createElement("button"); b.type = "button"; b.className = "quiet"; b.textContent = a; b.addEventListener("click", () => pick(a)); return b; }));
     $("#found").hidden = !found.length;
   } catch (e) { $("#scanMsg").textContent = e.message; }
-}));
+});
+$("#scan").addEventListener("click", () => search(false));
 
 async function connect(force) {
   if (!$("#form").reportValidity()) return;

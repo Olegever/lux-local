@@ -129,7 +129,9 @@ async def main(args):
     auth.drop_code()                      # a code is good for one run
     forced = args.lan or os.environ.get("LUXLOCAL_LAN", "").strip().lower() in ("1", "true", "yes", "on")
     site = LanSite(cfg.lan_port, config.SECRETS)
-    app = make_app(gw, lambda: Store(cfg.db_path, readonly=True), auth, None if sim else Wizard(gw, site, lan_forced=forced))
+    wizard = None if sim else Wizard(gw, site, lan_forced=forced)
+    gw.finder = wizard.follow if wizard else None      # the dongle may get another address from the router
+    app = make_app(gw, lambda: Store(cfg.db_path, readonly=True), auth, wizard)
     runner = web.AppRunner(app, shutdown_timeout=5)    # live streams end on stop; this bounds anything else
     await runner.setup()
     await web.TCPSite(runner, cfg.http_host, cfg.http_port).start()

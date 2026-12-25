@@ -313,6 +313,95 @@ class WizardTest(Case):
         self.run_app(body)
 
 
+class MovedTest(Case):
+    """The router gave the dongle another address."""
+    OLD, NEW, OTHER_HOST = home(50), home(77), home(60)
+
+    def network(self, open_hosts):
+        """The dongle answers at NEW only; open_hosts have its port open."""
+        case, seen = self, []
+
+        class Dongle(FakeDongle):
+            async def connect(self):
+                seen.append(self.cfg.dongle_host)
+                if self.cfg.dongle_host != case.NEW:
+                    raise ConnectionError("nobody there")
+                await super().connect()
+
+        async def fake(host, port, timeout):
+            return host in open_hosts
+        return Dongle, seen, mock.patch.object(lan, "addresses", lambda: [home(20)]), mock.patch.object(wizard, "open_port", fake)
+
+    def moved(self, open_hosts, check, **settings):
+        dongle, seen, *patches = self.network(open_hosts)
+
+        async def body(c):
+            self.wiz.link_factory = dongle
+            self.gw.link = dongle(self.gw.cfg)
+            await check(seen)
+        with patches[0], patches[1]:
+            self.run_app(body, **{**GOOD, "dongle_host": self.OLD, **settings})
+
+    def saved(self):
+        p = self.dir / "config.json"
+        return json.loads(p.read_text()).get("dongle_host") if p.exists() else None
+
+    def test_gateway_finds_the_dongle_and_reads_again(self):
+        async def check(seen):
+            async def no_pause(gw, s):
+                await asyncio.sleep(0.01)
+            with mock.patch.object(Gateway, "_sleep", no_pause):
+                self.gw.finder = self.wiz.follow
+                job = asyncio.create_task(self.gw.run())
+                for _ in range(300):
+                    if self.gw.status["cycles"]:
+                        break
+                    await asyncio.sleep(0.02)
+                self.gw.stop()
+                await asyncio.wait_for(job, 5)
+            self.assertEqual((self.gw.cfg.dongle_host, self.saved()), (self.NEW, self.NEW))
+            self.assertEqual(seen[:wizard.SEARCH_AFTER], [self.OLD] * wizard.SEARCH_AFTER)
+            self.assertEqual(type(self.gw.link).most, 1)
+            self.assertIn("dongle_moved", [e["code"] for e in self.gw.store.events(0, 9e9)])
+        self.moved({self.OTHER_HOST, self.NEW}, check)
+
+    def test_another_inverter_is_never_taken_and_searches_are_apart(self):
+        async def check(seen):
+            self.assertFalse(await self.wiz.follow(wizard.SEARCH_AFTER - 1))
+            self.assertEqual(seen, [])
+            self.assertFalse(await self.wiz.follow(wizard.SEARCH_AFTER))
+            self.assertEqual(seen, [self.NEW])                   # it answers, but with another serial number
+            self.assertFalse(await self.wiz.follow(wizard.SEARCH_AFTER + 1))
+            self.assertEqual(len(seen), 1)                       # not again before the pause is over
+            self.assertEqual((self.gw.cfg.dongle_host, self.saved(), FakeDongle.open_now), (self.OLD, None, 0))
+        self.moved({self.NEW}, check, inverter_serial="0000B00000")
+
+    def test_a_name_instead_of_an_address_is_left_alone(self):
+        async def check(seen):
+            self.assertFalse(await self.wiz.follow(wizard.SEARCH_AFTER))
+            self.assertEqual(seen, [])
+        self.moved({self.NEW}, check, dongle_host="dongle.lan")
+
+    def test_settings_saved_during_the_search_win(self):
+        async def check(seen):
+            scan = self.wiz.scan
+
+            async def scan_and_save():
+                got = await scan()
+                self.gw.cfg.dongle_host = self.OTHER_HOST
+                return got
+            self.wiz.scan = scan_and_save
+            self.assertFalse(await self.wiz.follow(wizard.SEARCH_AFTER))
+            self.assertEqual((seen, self.saved()), ([], None))
+        self.moved({self.NEW}, check)
+
+    def test_scan_looks_in_the_network_of_the_old_address(self):
+        async def check(seen):
+            with mock.patch.object(lan, "addresses", lambda: ["172.17.0." + "2"]):      # inside Docker's own network
+                self.assertEqual((await self.wiz.scan())["found"], [self.NEW])
+        self.moved({self.NEW}, check)
+
+
 class ModelTest(Case):
     OTHER = {7: 0x4142, 8: 0x4344, 19: 12}
 

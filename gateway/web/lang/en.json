@@ -773,6 +773,7 @@
   "Струм батареї": "Battery current"
  },
  "gateway": {
+  "Донгл знайдено за новою адресою {0}": "The dongle was found at a new address: {0}",
   "Порт {0} уже зайнятий. Можливо, демо вже працює; інший порт задає --port.": "Port {0} is already in use. The demo may be running already; use --port to choose another port.",
   "Введіть пароль.": "Enter the password.",
   "Пароль закороткий: потрібно щонайменше {0} символів.": "The password is too short: at least {0} characters are needed.",
