@@ -135,12 +135,20 @@ async def main():
     tmp = Path(tempfile.mkdtemp())
     gw = Gateway(tmp / "a")
     try:
+        shell("settings put global hide_error_dialogs 1")     # a slow emulator blames its own launcher
         adb("install", "-r", str(HERE.parent / "build" / "lux-local.apk"))
         start()
         field = wait_node(by_id(f"{PACKAGE}:id/url"), "the address field")
         shot("1-address")
-        tap(field)
-        shell(f"input text '{ADDRESS}'")
+        for _ in range(3):              # a busy emulator can drop letters
+            tap(field)
+            shell("input keyevent 123 " + "67 " * 40)          # to the end, erase
+            shell(f"input text '{ADDRESS}'")
+            time.sleep(1)
+            field = wait_node(by_id(f"{PACKAGE}:id/url"), "the address field")
+            if field["text"] == ADDRESS:
+                break
+        assert field["text"] == ADDRESS, f"typed {field['text']!r}"
         shell("input keyevent 66")
         message = wait_node(by_id("android:id/message"), "the question about the key")["text"]
         assert gw.fingerprint in message, f"the app shows another fingerprint than the gateway: {message!r}"
