@@ -1,0 +1,439 @@
+"""The gateway: sole owner of the dongle connection. Polls, stores, detects events, serves live state.
+
+Never exits on errors: every cycle is guarded, the link reconnects with backoff.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import time
+
+from . import backup, events, models
+from .automation import Automation
+from .current import CurrentWatch
+from .switches import SwitchTracker
+from .link import is_link_failure
+from .store import Store
+
+log = logging.getLogger("luxlocal.gateway")
+
+
+class Gateway:
+    def __init__(self, cfg, link, store: Store):
+        self.cfg, self.link, self.store = cfg, link, store
+        self.words = {"input": {}, "holding": dict(store.settings_image())}
+        self.word_time = {"input": {}, "holding": {}}
+        self.prev_state = None          # last successful decoded input state (for events)
+        self.prev_alarms = set()
+        self.recognised, self.profile, self.map = False, None, None
+        self.proven = not getattr(link, "identify", False)     # the inverter named its model on this very connection (control.py)
+        self._clock_addrs = None
+        self._snap = (None, None)       # (cycles, snapshot): decoded once per poll, shared by all clients
+        self.set_model()
+        self._restore_prev()
+        self.switches = self._restore_switches()
+        self.current = CurrentWatch()
+        self.notifier = None            # phone notifications (set by __main__); the gateway works without it
+        self.status = {"link": "starting", "since": time.time(), "last_ok": None, "errors": 0, "cycles": 0}
+        self._stable_link = None        # last of online/error: "link restored" needs error -> (connecting) -> online
+        self.listeners: set[asyncio.Queue] = set()
+        self._due = {"fast": 0.0, "full": 0.0, "modules": 0.0, "holding": 0.0}
+        self._holding_queue: list = []
+        self._skip_until: dict = {}     # (space,addr) -> time: blocks the device refuses
+        self._fails: dict = {}
+        self._last_purge = 0.0
+        self._last_backup_check = 0.0
+        self._backup_task = None
+        self._stop = asyncio.Event()
+        self._wake = asyncio.Event()    # ends a pause early: stop, or new connection settings
+        self._link_use = asyncio.Lock() # held while a cycle uses the link; the setup page takes it to try another one
+        self.write_lock = asyncio.Lock()
+        self.written: dict[int, float] = {}   # holding address -> monotonic time of our last write to it
+        self.automation = Automation(self)
+        self._fresh_t = None                  # a new fast reading that the automation has not seen yet
+
+    # ---- public state ------------------------------------------------------
+    def limits(self) -> dict:
+        return events.limits(self.map.decode("holding", self.words["holding"]))
+
+    def snapshot(self) -> dict:
+        key = (self.status["cycles"], self.status["link"])
+        if self._snap[0] != key:
+            m = self.map
+            settings = m.decode("holding", self.words["holding"])
+            self._snap = (key, {
+                "t": max(self.word_time["input"].values(), default=None),
+                "status": dict(self.status),
+                "profile": self.profile,
+                "recognised": self.recognised,
+                "values": m.decode("input", self.words["input"]),
+                "alarms": m.alarms(self.words["input"]),
+                "settings": settings,
+                "settings_t": max(self.word_time["holding"].values(), default=None),
+                "limits": events.limits(settings),
+            })
+        now = time.time()
+        return {**self._snap[1], "now": now, "switches": self.switches.counts(now),
+                "breaker_a": self.notifier.breaker_a if self.notifier else None,
+                "demo": getattr(self.link, "demo", False)}         # the page says that the data is invented
+
+    def reread_settings(self):
+        """What we remember is out of date: read all settings again now instead of in five minutes."""
+        self._due["holding"] = 0.0
+
+    def settings_changed(self):
+        """After a write: pages get the new value at once, not with the next poll."""
+        self._snap = (None, None)
+        self._notify()
+
+    def subscribe(self) -> asyncio.Queue:
+        q = asyncio.Queue(maxsize=5)
+        self.listeners.add(q)
+        return q
+
+    def unsubscribe(self, q):
+        self.listeners.discard(q)
+
+    def _notify(self, kind="state"):
+        for q in list(self.listeners):
+            if q.full():
+                try:
+                    q.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            q.put_nowait(kind)
+
+    @property
+    def stopping(self) -> bool:
+        return self._stop.is_set()
+
+    def stop(self):
+        self._stop.set()
+        self._wake.set()
+        self._notify("stop")            # wake the live streams so they end and the web server can shut down
+
+    # ---- model of the inverter (models.py) ---------------------------------
+    def set_model(self, ident: dict | None = None):
+        """Pick the register map. profile: a name from models.PROFILES, "raw", or None until the inverter has answered."""
+        if ident:
+            self.words["holding"].update(ident)
+        found = models.recognise(self.words["holding"]) if getattr(self.link, "identify", False) else "trip2"
+        # chosen by the owner for a similar inverter: numbers are shown, but nothing is written (control.py)
+        name = self.cfg.model if self.cfg.model in models.PROFILES and found else found
+        self.recognised = found == name and name in models.PROFILES
+        if name != self.profile or self.map is None:
+            if self.map is not None:
+                log.info("register map: %s", name)
+            self.profile, self.map = name, models.register_map(name)
+            self.prev_state, self.prev_alarms, self._clock_addrs = None, set(), None
+        self._snap = (None, None)
+
+    # ---- connection settings (wizard.py) -----------------------------------
+    @property
+    def needs_setup(self) -> bool:
+        """The dongle's address or a serial number is missing. Never so for a replay or a demo link."""
+        return getattr(self.link, "needs_setup", False)
+
+    @contextlib.asynccontextmanager
+    async def link_free(self):
+        """No poll and no write runs inside, and the dongle's only connection is released."""
+        async with self.write_lock, self._link_use:
+            await self.link.close()
+            try:
+                yield
+            finally:
+                self._wake.set()
+
+    async def use_link(self, link, settings: dict, ident: dict | None = None, held: bool = False):
+        """Take new connection settings; link = one already connected with them, or None to connect in the next cycle."""
+        if not held:
+            async with self.link_free():
+                return await self.use_link(link, settings, ident, held=True)
+        if settings["inverter_serial"] != self.cfg.inverter_serial and self.cfg.inverter_serial:
+            self.prev_state, self.prev_alarms = None, set()      # another inverter: no events from comparing the two
+            for space in ("input", "holding"):
+                self.words[space].clear()
+                self.word_time[space].clear()
+        for k, v in settings.items():
+            setattr(self.cfg, k, v)
+        if link is not None:
+            link.cfg, self.link = self.cfg, link
+            self._skip_until.clear()
+            self._fails.clear()
+            self._set_link("online")
+        self.set_model(ident)
+        self.proven = ident is not None or not getattr(self.link, "identify", False)
+        self._due = dict.fromkeys(self._due, 0.0)
+        self._holding_queue = []
+
+    # ---- main loop ---------------------------------------------------------
+    async def run(self):
+        backoff = 5.0
+        while not self._stop.is_set():
+            try:
+                if self.needs_setup:
+                    self._set_link("setup")
+                    await self._sleep(60)
+                    continue
+                async with self._link_use:
+                    if self._stop.is_set():
+                        break
+                    if not self.link.connected:
+                        await self._connect()
+                        backoff = 5.0
+                    await self._tick()
+                # outside of _link_use: a write takes write_lock, and link_free takes the two in the other order
+                t, self._fresh_t = self._fresh_t, None
+                if t is not None:
+                    await self.automation.tick(t)
+                await self._sleep_until_due()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # never die
+                log.warning("cycle error: %s: %s", type(e).__name__, e)
+                try:
+                    self._set_link("error", f"{type(e).__name__}: {e}")
+                except Exception:
+                    log.exception("recording link error")
+                await self.link.close()
+                self._notify()
+                await self._sleep(backoff)
+                backoff = min(backoff * 2, 120.0)
+        await self.link.close()
+
+    async def _connect(self):
+        self._set_link("connecting")
+        self.proven = not getattr(self.link, "identify", False)
+        await self.link.connect()
+        if getattr(self.link, "identify", False):
+            try:
+                self.set_model(await models.read_ident(self.link))
+                self.proven = True
+            except Exception as e:
+                if is_link_failure(e) or self.profile is None:
+                    raise
+                log.warning("model not read, keeping %s: %s: %s", self.profile, type(e).__name__, e)
+        self._skip_until.clear()                      # a fresh link gets every block retried
+        self._fails.clear()
+        self._set_link("online")
+
+    def _set_link(self, state, detail=""):
+        if self.status["link"] == state:
+            return
+        t = self.store.clock.now()
+        self.status.update(link=state, since=t, detail=detail)
+        self.store.link_event(t, state, detail)
+        if state in ("online", "error"):
+            prev, self._stable_link = self._stable_link, state
+            if state == "error" and prev != "error":
+                self.store.add_event(t, "link", "link_error", f"Зв'язок з донглом втрачено ({detail[:160]})")
+            elif state == "online" and prev == "error":
+                self.store.add_event(t, "link", "link_online", "Зв'язок з донглом відновлено")
+
+    async def _sleep(self, s):
+        try:
+            await asyncio.wait_for(self._wake.wait(), timeout=s)
+        except asyncio.TimeoutError:
+            pass
+        if not self._stop.is_set():
+            self._wake.clear()
+
+    async def _sleep_until_due(self):
+        nxt = min(self._due.values())
+        await self._sleep(max(0.2, nxt - time.monotonic()))
+
+    # ---- one cycle -----------------------------------------------------------
+    async def _read_blocks(self, space, blocks) -> dict[int, list[int]]:
+        got = {}
+        for addr, count in blocks:
+            key = (space, addr)
+            if self._skip_until.get(key, 0) > time.monotonic():
+                continue
+            try:
+                words = await self.link.read(space, addr, count)
+                if space == "holding" and self._looks_like_input(words):
+                    raise ValueError(f"holding {addr} answered with input-register data (cross-talk)")
+                got[addr] = words
+                self._fails.pop(key, None)
+            except Exception as e:
+                if is_link_failure(e) or (space == "input" and addr == self.cfg.input_blocks[0][0]):
+                    raise                             # the link is broken (or the vital block fails): reconnect
+                n = self._fails[key] = self._fails.get(key, 0) + 1
+                log.info("block %s%d refused (%s: %s), %d in a row", space, addr, type(e).__name__, str(e)[:160], n)
+                if n >= 3:                            # device doesn't serve it: retry hourly
+                    self._skip_until[key] = time.monotonic() + 3600
+                    self.store.link_event(self.store.clock.now(), "block_skipped", f"{space}{addr}+{count}: {e}")
+                if self.link.connected is False:
+                    raise
+        return got
+
+    def _looks_like_input(self, words) -> bool:
+        """The dongle sometimes answers an unsupported holding read with its cached I0.. frame."""
+        inp = self.words["input"]
+        pairs = [(w, inp.get(i)) for i, w in enumerate(words[:24]) if inp.get(i) not in (None, 0)]
+        if len(pairs) < 8:
+            return False
+        close = sum(1 for w, x in pairs if abs(w - x) <= max(30, x * 0.05))
+        return close >= 0.8 * len(pairs)
+
+    async def _tick(self):
+        now = time.monotonic()
+        cfg = self.cfg
+        input_blocks = {}
+        if now >= self._due["full"]:
+            input_blocks = await self._read_blocks("input", cfg.input_blocks)
+            self._due["full"] = now + cfg.full_period
+            self._due["fast"] = now + cfg.fast_period
+        elif now >= self._due["fast"]:
+            input_blocks = await self._read_blocks("input", [cfg.input_blocks[0]])
+            self._due["fast"] = now + cfg.fast_period
+        if now >= self._due["modules"]:
+            input_blocks.update(await self._read_blocks("input", cfg.module_blocks))
+            self._due["modules"] = now + cfg.modules_period
+        holding_blocks = {}
+        if now >= self._due["holding"] and not self._holding_queue:
+            self._holding_queue = list(cfg.holding_blocks)
+            self._due["holding"] = now + cfg.holding_period
+        if self._holding_queue:                       # spread holding reads over cycles: 3 blocks per tick
+            batch, self._holding_queue = self._holding_queue[:3], self._holding_queue[3:]
+            holding_blocks = await self._read_blocks("holding", batch)
+
+        if not input_blocks and not holding_blocks:
+            return
+        t = self.store.clock.now()
+        if self.store.clock.jump:
+            exp, act = self.store.clock.jump
+            self.store.clock.jump = None
+            self.store.no_purge_until = t + 86400
+            self.store.add_event(t, "system", "clock_jump", f"Годинник ПК стрибнув на {act - exp:+.0f} с; очищення історії призупинено на добу")
+        if input_blocks:
+            self.store.add_frames(t, "input", input_blocks)
+            for a, ws in input_blocks.items():
+                for i, w in enumerate(ws):
+                    self.words["input"][a + i] = w
+                    self.word_time["input"][a + i] = t
+            self._detect(t)
+        if holding_blocks:
+            flat = {a + i: w for a, ws in holding_blocks.items() for i, w in enumerate(ws)
+                    if self.written.get(a + i, -1.0) < now}
+            if self._clock_addrs is None:
+                self._clock_addrs = {a for f in self.map.space("holding") if f.group == "clock" for a in f.addresses}
+            # the inverter clock ticks every read: kept live in memory, not written to the settings history
+            changed = self.store.update_settings(t, {a: w for a, w in flat.items() if a not in self._clock_addrs})
+            self.words["holding"].update(flat)
+            for a in flat:
+                self.word_time["holding"][a] = t
+            self._settings_events(t, changed)
+        self.status.update(last_ok=t, cycles=self.status["cycles"] + 1)
+        if t - self._last_purge > 3600:
+            self._last_purge = t
+            self.store.purge(t, cfg.retention_days)
+        if t - self._last_backup_check > 600:
+            self._last_backup_check = t
+            self._maybe_backup()
+        self._notify()
+        if cfg.input_blocks[0][0] in input_blocks:
+            self._fresh_t = t
+
+    def _maybe_backup(self):
+        if getattr(self.link, "demo", False):         # invented data, made anew at every start
+            return
+        if self._backup_task and not self._backup_task.done():
+            return
+        target = backup.due(self.store.path.parent / "backup")
+        if target:
+            async def run():
+                try:
+                    await asyncio.to_thread(backup.make, self.store.path, target)
+                except Exception:
+                    log.exception("backup failed")
+            self._backup_task = asyncio.create_task(run())
+
+    def _event(self, t, kind, code, text, data=None):
+        """Journal first; a notification must never get in the way of recording."""
+        self.store.add_event(t, kind, code, text, data)
+        if self.notifier:
+            try:
+                self.notifier.on_event(t, kind, code, text, data, self.map.decode("input", self.words["input"]),
+                                       self.map.decode("holding", self.words["holding"]))
+            except Exception:
+                log.exception("notification")
+
+    def _detect(self, t):
+        if self.profile not in models.PROFILES:
+            return
+        cur = self.map.decode("input", self.words["input"])
+        alarms = self.map.alarms(self.words["input"]) if all(a in self.words["input"] for a in range(60, 64)) else None
+        for kind, code, text, data in events.detect(self.map, self.prev_state, cur, self.prev_alarms,
+                                                    alarms if alarms is not None else [
+                                                        {"code": c, "kind": "", "text": ""} for c in self.prev_alarms],
+                                                    self.limits()):
+            self._event(t, kind, code, text, data)
+            if code in ("backup_on", "backup_off"):
+                self.switches.add(t)
+        ev = self.switches.update(t)
+        if ev:
+            self._event(t, *ev)
+        for ev in self.current.update(t, cur, self.notifier.breaker_a if self.notifier else None):
+            self._event(t, *ev)
+        self.prev_state = cur
+        if alarms is not None:
+            self.prev_alarms = {a["code"] for a in alarms}
+
+    def _restore_prev(self):
+        """Continue event detection across restarts: compare the first new read with the last stored one."""
+        try:
+            words = {}
+            for a, (_t, ws) in self.store.latest_frames("input").items():
+                words.update({a + i: w for i, w in enumerate(ws)})
+            if 0 in words and 60 in words:
+                self.prev_state = self.map.decode("input", words)
+                self.prev_alarms = {a["code"] for a in self.map.alarms(words)}
+        except Exception:
+            log.exception("restore previous state")
+
+    def _restore_switches(self) -> SwitchTracker:
+        """Grid <-> backup switch times of the last day, and whether the 'frequent switching' warning is on."""
+        try:
+            now = time.time()
+            evs = self.store.events(now - 26 * 3600, now, ["backup", "grid"])
+            times = [e["t"] for e in evs if e["code"] in ("backup_on", "backup_off")]
+            last = next((e["code"] for e in evs if e["code"] in ("switching_on", "switching_off")), None)
+            return SwitchTracker(times, flapping=last == "switching_on")
+        except Exception:
+            log.exception("restore switches")
+            return SwitchTracker()
+
+    def _settings_events(self, t, changed):
+        if self.profile not in models.PROFILES:       # which registers are a clock is not known: no events from ticking
+            return
+        # the inverter clock (H12-14) ticks every read: not a settings change
+        clock = {a for f in self.map.space("holding") if f.group == "clock" for a in f.addresses}
+        changed = {a: v for a, v in changed.items() if a not in clock or v[0] is None}
+        if not changed:
+            return
+        first = all(old is None for old, _ in changed.values())
+        if first:   # registers seen for the first time ever: one summary event, not one per block
+            if not getattr(self, "_baseline_logged", False):
+                self._baseline_logged = True
+                self.store.add_event(t, "setting", "baseline", "Перше зчитування налаштувань інвертора")
+            return
+        by_addr = {}
+        for f in self.map.space("holding"):
+            for a in f.addresses:
+                by_addr.setdefault(a, []).append(f)
+        for a, (old, new) in sorted(changed.items()):
+            if old is None:
+                continue
+            names = []
+            for f in by_addr.get(a, []):
+                if f.key == "lcd_password":
+                    names.append("пароль LCD (змінено)")
+                    continue
+                before = f.decode({**self.words["holding"], a: old})
+                after = f.decode({**self.words["holding"], a: new})
+                if before != after:
+                    names.append(f"{f.name_uk}: {before} → {after}")
+            text = "; ".join(names) or f"H{a}: {old} → {new}"
+            self.store.add_event(t, "setting", f"H{a}", text, {"addr": a, "old": old, "new": new})

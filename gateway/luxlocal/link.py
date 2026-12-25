@@ -1,0 +1,173 @@
+"""Connection to the inverter: the real dongle (TLS-PSK via pylxpweb) or a replay of stored history.
+
+Only this module talks to pylxpweb. All access is serialized by one lock, so reads and
+writes never interleave on the dongle's single connection. Only control.py may call write_single.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import sqlite3
+import time
+import zlib
+from pathlib import Path
+
+log = logging.getLogger("luxlocal.link")
+
+
+class LinkError(Exception):
+    pass
+
+
+def is_link_failure(e: BaseException) -> bool:
+    """True when the connection itself is broken (reconnect), False when one block was refused or garbled."""
+    if isinstance(e, (asyncio.TimeoutError, OSError, ConnectionError)):
+        return True
+    try:
+        from pylxpweb.transports.exceptions import (TransportConnectionError, TransportReadError,
+                                                    TransportResponseMismatchError, TransportTimeoutError)
+    except Exception:
+        return False
+    if isinstance(e, (TransportConnectionError, TransportTimeoutError)):
+        return True
+    if isinstance(e, TransportReadError) and not isinstance(e, TransportResponseMismatchError):
+        return isinstance(e.__cause__, OSError) or "socket" in str(e).lower()
+    return False
+
+
+class DongleLink:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.dev = None
+        self.lock = asyncio.Lock()
+        self.verified = False
+
+    identify = True                   # a real inverter: ask which model it is (models.py)
+
+    @property
+    def needs_setup(self) -> bool:
+        return not (self.cfg.dongle_host and self.cfg.dongle_serial and self.cfg.inverter_serial)
+
+    async def connect(self):
+        if self.needs_setup:
+            raise LinkError("not configured (see config.example.json)")
+        from pylxpweb.devices.inverters._features import InverterFamily
+        from pylxpweb.transports.dongle import DongleTransport
+        await self.close()
+        dev = DongleTransport(host=self.cfg.dongle_host, port=self.cfg.dongle_port,
+                              dongle_serial=self.cfg.dongle_serial, inverter_serial=self.cfg.inverter_serial,
+                              inverter_family=InverterFamily.LXP, use_ssl=True,
+                              timeout=self.cfg.io_timeout, connection_retries=1)
+        dev.split_phase = False
+        try:
+            async with asyncio.timeout(self.cfg.io_timeout * 3):
+                await dev.connect()
+                sn = await dev.read_serial_number()
+            if sn != self.cfg.inverter_serial:
+                raise LinkError(f"inverter serial mismatch: {sn!r}")
+        except BaseException:
+            # release the half-open connection, or the library keeps sharing the stale socket
+            try:
+                await asyncio.wait_for(dev.disconnect(), 5)
+            except Exception:
+                pass
+            raise
+        self.dev, self.verified = dev, True
+        log.info("connected to %s, serial verified", self.cfg.dongle_host)
+
+    async def close(self):
+        dev, self.dev, self.verified = self.dev, None, False
+        if dev is not None:
+            try:
+                await asyncio.wait_for(dev.disconnect(), 5)
+            except Exception:
+                pass
+
+    @property
+    def connected(self) -> bool:
+        return self.dev is not None
+
+    async def read(self, space: str, addr: int, count: int) -> list[int]:
+        if self.dev is None:
+            raise LinkError("not connected")
+        async with self.lock:
+            fn = self.dev._read_input_registers if space == "input" else self.dev._read_holding_registers
+            words = await asyncio.wait_for(fn(addr, count), self.cfg.io_timeout)
+        words = list(words)
+        if len(words) > count and space == "input":
+            # The dongle's own periodic poll (I0..126 for the cloud) can arrive as our answer:
+            # same start address, more words. The prefix is a valid, fresh read.
+            words = words[:count]
+        if len(words) != count or not all(isinstance(w, int) and 0 <= w <= 0xFFFF for w in words):
+            raise LinkError(f"bad block {space}{addr}+{count}: {len(words)} words")
+        return words
+
+    async def write_single(self, addr: int, value: int) -> None:
+        """One FC6 write. The library verifies that the ACK echoes our value; no resend on failure."""
+        if self.dev is None:
+            raise LinkError("not connected")
+        async with self.lock:
+            await asyncio.wait_for(self.dev._write_holding_registers(addr, [value]), self.cfg.io_timeout * 2)
+
+
+class ReplayLink:
+    """Plays back stored raw words (data/lan.db) in a loop, at real speed or faster.
+
+    Lets the gateway, storage, events and UI run end-to-end without touching the dongle.
+    """
+
+    def __init__(self, cfg, source: Path, speed: float = 1.0):
+        self.cfg, self.speed = cfg, speed
+        db = sqlite3.connect(Path(source).resolve().as_uri() + "?mode=ro", uri=True)
+        self.frames = []
+        for t, p in db.execute("select t,payload from samples where ok=1 order by t"):
+            d = json.loads(zlib.decompress(p))
+            words = {int(s) + i: w for s, ws in (d.get("input_blocks") or {}).items() for i, w in enumerate(ws)}
+            for m in d.get("modules") or []:
+                pass  # module words are not in this format; replay leaves them absent
+            if words:
+                self.frames.append((t, words))
+        self.holding = {}
+        for addr, words in db.execute(
+                "select addr,words from config c where error is null and t=(select max(t) from config c2 where c2.addr=c.addr)"):
+            for i, w in enumerate(json.loads(words)):
+                self.holding[addr + i] = w
+        db.close()
+        if not self.frames:
+            raise LinkError("no raw frames to replay")
+        self.t0_wall = time.monotonic()
+        self.lock = asyncio.Lock()
+        self.dev = None
+
+    @property
+    def connected(self):
+        return self.dev is not None
+
+    async def connect(self):
+        self.dev = True
+
+    async def close(self):
+        self.dev = None
+
+    def _frame(self):
+        span = self.frames[-1][0] - self.frames[0][0] or 1
+        offset = ((time.monotonic() - self.t0_wall) * self.speed) % span
+        target = self.frames[0][0] + offset
+        lo, hi = 0, len(self.frames) - 1
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if self.frames[mid][0] <= target:
+                lo = mid
+            else:
+                hi = mid - 1
+        return self.frames[lo][1]
+
+    async def read(self, space, addr, count):
+        if self.dev is None:
+            raise LinkError("not connected")
+        await asyncio.sleep(0.05)
+        src = self._frame() if space == "input" else self.holding
+        if not any(a in src for a in range(addr, addr + count)):
+            raise LinkError(f"no data for {space}{addr}")
+        return [src.get(a, 0) for a in range(addr, addr + count)]

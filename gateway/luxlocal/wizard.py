@@ -1,0 +1,161 @@
+"""First-run setup: find the dongle, check the connection, save it; switch the home-network access on and off.
+
+The dongle serves one client only, so the check goes through the gateway: it lets go of its own link first,
+and a link that passed the check becomes the gateway's link instead of being dialled a second time.
+"""
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import ipaddress
+import logging
+import re
+from pathlib import Path
+
+from . import config, i18n, lan, models
+from .link import DongleLink
+
+log = logging.getLogger("luxlocal.wizard")
+
+SERIAL = re.compile(r"[A-Z0-9]{10}")
+HOST = re.compile(r"(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*")
+KEYS = ("dongle_host", "dongle_serial", "inverter_serial")
+MAX_NETS = 3
+
+
+class SetupError(Exception):
+    pass
+
+
+def clean(body: dict) -> dict:
+    v = {k: str(body.get(k) or "").strip() for k in KEYS}
+    v["dongle_serial"], v["inverter_serial"] = v["dongle_serial"].upper(), v["inverter_serial"].upper()
+    if not HOST.fullmatch(v["dongle_host"]):
+        raise SetupError("Адреса донгла має вигляд 192.168.1.50.")
+    try:
+        ip = ipaddress.ip_address(v["dongle_host"])
+    except ValueError:
+        if re.fullmatch(r"[\d.]+", v["dongle_host"]):
+            raise SetupError("Адреса донгла має вигляд 192.168.1.50.")
+    else:
+        if not lan.home_ip(str(ip)):
+            raise SetupError("Це не адреса домашньої мережі.")
+    if not SERIAL.fullmatch(v["dongle_serial"]):
+        raise SetupError("Серійний номер донгла має 10 латинських літер і цифр.")
+    if not SERIAL.fullmatch(v["inverter_serial"]):
+        raise SetupError("Серійний номер інвертора має 10 латинських літер і цифр.")
+    return v
+
+
+def explain(e: BaseException) -> str:
+    """What the owner can do about it; the technical text goes to the log."""
+    text = str(e).lower()
+    if "mismatch" in text and "serial" in text:
+        return "Донгл відповів, але за ним інвертор з іншим серійним номером. Перевірте номер інвертора."
+    if "tls" in text or "ssl" in text:
+        return "Донгл не прийняв шифроване з'єднання. Перевірте серійний номер донгла. Старі донгли без шифрування поки не підтримуються."
+    return ("Донгл не відповів. Перевірте адресу й обидва номери. Закрийте інші програми, що читають інвертор у домашній мережі: "
+            "донгл приймає лише одне з'єднання.")
+
+
+async def open_port(host: str, port: int, timeout: float) -> bool:
+    try:
+        _, w = await asyncio.wait_for(asyncio.open_connection(host, port), timeout)
+    except (OSError, asyncio.TimeoutError):
+        return False
+    w.close()
+    try:
+        await asyncio.wait_for(w.wait_closed(), 1)
+    except (OSError, asyncio.TimeoutError):
+        pass
+    return True
+
+
+class Wizard:
+    def __init__(self, gw, site: lan.LanSite, path: Path = config.CONFIG_PATH, lan_forced: bool = False,
+                 link_factory=DongleLink, scan_timeout: float = 1.5):
+        self.gw, self.site, self.path, self.lan_forced = gw, site, Path(path), lan_forced
+        self.link_factory, self.scan_timeout = link_factory, scan_timeout
+        self._scan, self._connect = asyncio.Lock(), asyncio.Lock()
+
+    def public(self) -> dict:
+        c = self.gw.cfg
+        return {**{k: getattr(c, k) for k in KEYS}, "needed": self.gw.needs_setup, "link": self.gw.status["link"],
+                "lan": {"on": self.site.on, "forced": self.lan_forced, "error": self.site.error,
+                        "urls": self.site.urls() if self.site.on else [], "fingerprint": self.site.fingerprint}}
+
+    async def scan(self) -> dict:
+        """Addresses in the home network with the dongle's port open. Only opens and closes a connection, sends nothing."""
+        if self._scan.locked():
+            raise SetupError("Пошук уже триває.")
+        async with self._scan:
+            mine, port = lan.addresses(), self.gw.cfg.dongle_port
+            nets = list(dict.fromkeys(ipaddress.ip_network(a + "/24", strict=False) for a in mine))[:MAX_NETS]
+            # the dongle in use is not touched: a second connection could cost the gateway its only one
+            used = self.gw.cfg.dongle_host if self.gw.link.connected else None
+            hosts = [str(h) for n in nets for h in n.hosts() if str(h) not in mine and str(h) != used]
+            many = asyncio.Semaphore(128)
+
+            async def probe(h):
+                async with many:
+                    return h if await open_port(h, port, self.scan_timeout) else None
+            found = [h for h in await asyncio.gather(*map(probe, hosts)) if h]
+            return {"found": ([used] if used else []) + found, "nets": [str(n) for n in nets]}
+
+    def _save(self, v: dict):
+        """Whoever sets the gateway up also chooses the language that other browsers and phones start with."""
+        cfg = self.gw.cfg
+        cfg.language = cfg.language or i18n.CURRENT.get()
+        config.save({**v, "language": cfg.language}, self.path)
+
+    async def connect(self, body: dict) -> dict:
+        """Check the connection and keep it. With "force" the settings are saved without a check (the inverter is off now)."""
+        v = clean(body)
+        if self._connect.locked():
+            raise SetupError("Перевірка вже триває.")
+        async with self._connect:
+            if body.get("force") is True:
+                self._save(v)
+                await self.gw.use_link(None, v)
+                return {"ok": True, "checked": False}
+            trial = self.link_factory(dataclasses.replace(self.gw.cfg, **v))
+            async with self.gw.link_free():
+                try:
+                    await trial.connect()
+                    ident = await models.read_ident(trial)
+                    self._save(v)
+                except BaseException as e:
+                    await trial.close()               # the dongle must not be left with a dead session
+                    if not isinstance(e, Exception):
+                        raise
+                    log.warning("connection check failed: %s: %s", type(e).__name__, e)
+                    if isinstance(e, OSError) and e.filename:       # config.json could not be written
+                        raise SetupError("З'єднання є, але налаштування не вдалося зберегти: немає доступу до config.json.")
+                    return {"ok": False, "error": explain(e)}
+                await self.gw.use_link(trial, v, ident, held=True)
+            log.info("inverter type %d, firmware %r: %s", ident[19], models.firmware(ident), self.gw.profile)
+            return {"ok": True, "checked": True, "model_known": self.gw.recognised}
+
+    async def set_model(self, name) -> dict:
+        """The owner of an inverter without a map may look at it through the map of a similar model. Never allows writing."""
+        if name != "auto" and name not in models.PROFILES:
+            raise SetupError("Такої моделі немає.")
+        config.save({"model": name}, self.path)
+        self.gw.cfg.model = name
+        self.gw.set_model()
+        return {"profile": self.gw.profile, "recognised": self.gw.recognised}
+
+    async def set_lan(self, on: bool, where: str) -> dict:
+        if not on:
+            if self.lan_forced:
+                raise SetupError("Доступ увімкнено параметром запуску, тут його не вимкнути.")
+            if where == "lan":
+                raise SetupError("Ви зайшли саме через домашню мережу. Вимкнути цей доступ можна на комп'ютері зі шлюзом.")
+        if on:
+            if not await self.site.start():
+                raise SetupError(f"Не вдалося відкрити порт {self.site.port}: можливо, його зайняла інша програма.")
+        else:
+            await self.site.stop()
+        config.save({"lan_enabled": on}, self.path)
+        self.gw.cfg.lan_enabled = on
+        return self.public()

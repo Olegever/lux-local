@@ -1,0 +1,517 @@
+space;address;bits;name_en;name_uk;unit;scale;signed;rw;range_min;range_max;enum_or_bits;sources;applies_to_trip2;risk
+input;0;;Operating state (mode code);Робочий режим (код стану);;1;no;R;0;255;"0=standby/on-grid idle;1=fault;2=programming;4=PV on-grid;8=PV charging;12=PV charge+on-grid;16=battery on-grid;20=PV+battery on-grid;32=AC charging;40=PV+AC charging;64=battery off-grid;96=off-grid+battery charging (AC couple);128=PV off-grid;136=PV charging+off-grid;192=PV+battery off-grid";pdf/ha/pylxpweb/db;yes;
+input;1;;PV1 voltage;Напруга PV1;V;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;2;;PV2 voltage;Напруга PV2;V;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;3;;PV3 voltage;Напруга PV3;V;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db/manual;yes;
+input;4;;Battery voltage;Напруга батареї;V;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;5;0-7;Battery SOC;Рівень заряду батареї (SOC);%;1;no;R;0;100;;pdf/ha/pylxpweb/db;yes;
+input;5;8-15;Battery SOH;Стан здоров'я батареї (SOH);%;1;no;R;0;100;;pdf/ha/pylxpweb/db;yes;
+input;6;0-7;Internal fault (low byte);Внутрішня помилка (молодший байт);;1;no;R;0;255;see internal fault code file (not published);pdf/ha/db;yes;
+input;6;8-15;Internal state-machine step (high byte);Крок внутрішнього автомата станів (старший байт);;1;no;R;0;255;observed mapping mode->value: 0->13,4->30,8->36,12->44,16->47,20->49,32->53,64->57,192->59,136->61;pdf/ha/db;yes;
+input;7;;PV1 power;Потужність PV1;W;1;no;R;0;65535;;pdf/ha/pylxpweb/db;yes;
+input;8;;PV2 power;Потужність PV2;W;1;no;R;0;65535;;pdf/ha/pylxpweb/db;yes;
+input;9;;PV3 power;Потужність PV3;W;1;no;R;0;65535;;pdf/ha/pylxpweb/db;yes;
+input;10;;Battery charge power;Потужність заряду батареї;W;1;no;R;0;65535;;pdf/ha/pylxpweb/db;yes;
+input;11;;Battery discharge power;Потужність розряду батареї;W;1;no;R;0;65535;;pdf/ha/pylxpweb/db;yes;
+input;12;;Grid voltage phase R (L1);Напруга мережі фаза R (L1);V;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;13;;Grid voltage phase S (L2);Напруга мережі фаза S (L2);V;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;14;;Grid voltage phase T (L3);Напруга мережі фаза T (L3);V;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;15;;Grid frequency;Частота мережі;Hz;0.01;no;R;0;655.35;;pdf/ha/pylxpweb/db;yes;
+input;16;;Inverter on-grid power phase R;Потужність інвертора (інвертування) фаза R;W;1;no;R;0;65535;;pdf/ha/pylxpweb/db;yes;
+input;17;;Rectifier (AC charge) power phase R;Потужність випрямляча (заряд від мережі) фаза R;W;1;no;R;0;65535;;pdf/ha/pylxpweb/db;yes;
+input;18;;Inverter RMS current phase R;Струм інвертора RMS фаза R;A;0.01;no;R;0;655.35;;pdf/ha/pylxpweb/db;yes;
+input;19;;Power factor phase R;Коефіцієнт потужності фаза R;;0.001;no;R;0;2000;"x in (0,1000] -> x/1000; x in (1000,2000) -> (1000-x)/1000";pdf/ha/pylxpweb/db;yes;
+input;20;;EPS output voltage phase R;Напруга виходу EPS фаза R;V;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;21;;EPS output voltage phase S;Напруга виходу EPS фаза S;V;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;22;;EPS output voltage phase T;Напруга виходу EPS фаза T;V;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;23;;EPS output frequency;Частота виходу EPS;Hz;0.01;no;R;0;655.35;;pdf/ha/pylxpweb/db;yes;
+input;24;;EPS active power phase R;Активна потужність EPS фаза R;W;1;no;R;0;65535;;pdf/ha/pylxpweb/db;yes;
+input;25;;EPS apparent power phase R;Повна потужність EPS фаза R;VA;1;no;R;0;65535;;pdf/ha/pylxpweb/db;yes;
+input;26;;Export to grid power phase R;Експорт у мережу фаза R;W;1;no;R;0;65535;;pdf/ha/pylxpweb/db;yes;
+input;27;;Import from grid power phase R;Імпорт з мережі фаза R;W;1;no;R;0;65535;;pdf/ha/pylxpweb/db;yes;
+input;28;;PV1 energy today;Енергія PV1 за добу;kWh;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;29;;PV2 energy today;Енергія PV2 за добу;kWh;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;30;;PV3 energy today;Енергія PV3 за добу;kWh;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;31;;Inverter output energy today;Енергія виходу інвертора за добу;kWh;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;32;;AC charge (rectifier) energy today;Енергія заряду від мережі за добу;kWh;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;33;;Battery charge energy today;Енергія заряду батареї за добу;kWh;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;34;;Battery discharge energy today;Енергія розряду батареї за добу;kWh;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;35;;EPS energy today;Енергія EPS за добу;kWh;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;36;;Export energy today;Експорт за добу;kWh;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;37;;Import energy today;Імпорт за добу;kWh;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;38;;DC bus 1 voltage;Напруга DC-шини 1;V;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;39;;DC bus 2 voltage;Напруга DC-шини 2;V;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;40;;PV1 energy total (low word);Енергія PV1 загалом (молодше слово);kWh;0.1;no;R;;;32-bit L/H: value=(H<<16)+L;pdf/ha/pylxpweb/db;yes;
+input;41;;PV1 energy total (high word);Енергія PV1 загалом (старше слово);kWh;0.1;no;R;;;;pdf/ha/db;yes;
+input;42;;PV2 energy total (low word);Енергія PV2 загалом (молодше слово);kWh;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;43;;PV2 energy total (high word);Енергія PV2 загалом (старше слово);kWh;0.1;no;R;;;;pdf/ha/db;yes;
+input;44;;PV3 energy total (low word);Енергія PV3 загалом (молодше слово);kWh;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;45;;PV3 energy total (high word);Енергія PV3 загалом (старше слово);kWh;0.1;no;R;;;;pdf/ha/db;yes;
+input;46;;Inverter output energy total (low);Енергія виходу інвертора загалом (молодше);kWh;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;47;;Inverter output energy total (high);Енергія виходу інвертора загалом (старше);kWh;0.1;no;R;;;;pdf/ha/db;yes;
+input;48;;AC charge energy total (low);Енергія заряду від мережі загалом (молодше);kWh;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;49;;AC charge energy total (high);Енергія заряду від мережі загалом (старше);kWh;0.1;no;R;;;;pdf/ha/db;yes;
+input;50;;Battery charge energy total (low);Енергія заряду батареї загалом (молодше);kWh;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;51;;Battery charge energy total (high);Енергія заряду батареї загалом (старше);kWh;0.1;no;R;;;;pdf/ha/db;yes;
+input;52;;Battery discharge energy total (low);Енергія розряду батареї загалом (молодше);kWh;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;53;;Battery discharge energy total (high);Енергія розряду батареї загалом (старше);kWh;0.1;no;R;;;;pdf/ha/db;yes;
+input;54;;EPS energy total (low);Енергія EPS загалом (молодше);kWh;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;55;;EPS energy total (high);Енергія EPS загалом (старше);kWh;0.1;no;R;;;;pdf/ha/db;yes;
+input;56;;Export energy total (low);Експорт загалом (молодше);kWh;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;57;;Export energy total (high);Експорт загалом (старше);kWh;0.1;no;R;;;;pdf/ha/db;yes;
+input;58;;Import energy total (low);Імпорт загалом (молодше);kWh;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;59;;Import energy total (high);Імпорт загалом (старше);kWh;0.1;no;R;;;;pdf/ha/db;yes;
+input;60;;Fault code bits 0-15 (low word);Аварії, біти 0-15 (молодше слово);;1;no;R;;;32-bit bitmask E000-E031, see bit rows;pdf/ha/pylxpweb/db;yes;
+input;61;;Fault code bits 16-31 (high word);Аварії, біти 16-31 (старше слово);;1;no;R;;;see bit rows;pdf/ha/db;yes;
+input;62;;Warning code bits 0-15 (low word);Попередження, біти 0-15 (молодше слово);;1;no;R;;;32-bit bitmask W000-W031, see bit rows;pdf/ha/pylxpweb/db;yes;
+input;63;;Warning code bits 16-31 (high word);Попередження, біти 16-31 (старше слово);;1;no;R;;;see bit rows;pdf/ha/db;yes;
+input;64;;Internal temperature;Внутрішня температура;°C;1;yes;R;-40;125;;pdf/ha/pylxpweb/db;likely;
+input;65;;Radiator temperature 1;Температура радіатора 1;°C;1;no;R;-40;125;;pdf/ha/pylxpweb/db;yes;
+input;66;;Radiator temperature 2;Температура радіатора 2;°C;1;no;R;-40;125;;pdf/ha/pylxpweb/db;yes;
+input;67;;Battery temperature (inverter NTC);Температура батареї (датчик інвертора);°C;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;68;;(undefined) battery control temperature;(не визначено) температура керування батареєю;°C;1;no;R;;;;pylxpweb/db;likely;
+input;69;;Running time (low word);Час роботи (молодше слово);s;1;no;R;;;32-bit L/H;pdf/ha/pylxpweb/db;yes;
+input;70;;Running time (high word);Час роботи (старше слово);s;1;no;R;;;;pdf/ha/db;yes;
+input;71;0-3;Auto-test started;Автотест запущено;;1;no;R;0;1;"0=not started;1=started";pdf/ha/db;likely;
+input;71;4-7;Auto-test status;Стан автотесту;;1;no;R;0;5;"0=waiting;1=testing;2=fail;3=V test OK;4=F test OK;5=pass";pdf/ha/db;likely;
+input;71;8-11;Auto-test step;Крок автотесту;;1;no;R;1;8;"1=V1L;2=V1H;3=F1L;4=F1H;5=V2L;6=V2H;7=F2L;8=F2H";pdf/ha/db;likely;
+input;72;;Auto-test limit (V or Hz);Межа автотесту (В або Гц);0.1V / 0.01Hz;1;no;R;;;;pdf/ha/pylxpweb/db;likely;
+input;73;;Auto-test default time;Типовий час автотесту;ms;1;no;R;;;;pdf/ha/pylxpweb/db;likely;
+input;74;;Auto-test trip value;Значення спрацювання автотесту;0.1V / 0.01Hz;1;no;R;;;;pdf/ha/pylxpweb/db;likely;
+input;75;;Auto-test trip time;Час спрацювання автотесту;ms;1;no;R;;;;pdf/ha/pylxpweb/db;likely;
+input;76;;(undocumented);(не документовано);;1;no;R;;;;db;unknown;
+input;77;0;AC input type;Тип входу AC;;1;no;R;0;1;"0=grid;1=generator";pdf/ha/pylxpweb/db;likely;
+input;77;1;AC couple inverter flow shown;Показ потоку AC Couple;;1;no;R;0;1;"0=no flow;1=show flow";pdf/ha/pylxpweb/db;likely;
+input;77;2;AC couple enabled;AC Couple увімкнено;;1;no;R;0;1;"0=disabled;1=enabled";pdf/ha/pylxpweb/db;likely;
+input;77;3;Smart load flow shown;Показ потоку Smart Load;;1;no;R;0;1;"0=no flow;1=show flow";pdf/ha/pylxpweb/db;likely;
+input;77;4;Smart load active;Smart Load активне;;1;no;R;0;1;"0=disabled;1=enabled and condition met";pdf/ha/pylxpweb/db;likely;
+input;77;5;EPS load power display flag;Прапорець показу потужності EPS-навантаження;;1;no;R;0;1;;pdf/ha/pylxpweb/db;likely;
+input;77;6;Grid-side load power display flag;Прапорець показу навантаження з боку мережі;;1;no;R;0;1;;pdf/ha/pylxpweb/db;likely;
+input;77;7;Total load power display flag;Прапорець показу загального навантаження;;1;no;R;0;1;;pdf/ha/pylxpweb/db;likely;
+input;78;;(undocumented) constant 22;(не документовано) стале 22;;1;no;R;;;;db;unknown;
+input;79;0;(undocumented) flag bit0;(не документовано) біт 0;;1;no;R;0;1;;db;unknown;
+input;80;0-7;Battery type and brand;Тип і бренд батареї;;1;no;R;0;255;see model definition file (lithium brand code);pdf/ha/pylxpweb/db;yes;
+input;80;8-15;Battery communication type;Тип зв'язку з BMS;;1;no;R;0;1;"0=CAN;1=RS485";pdf/ha/pylxpweb/db;likely;
+input;81;;BMS max charge current;Макс. струм заряду від BMS;A;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;82;;BMS max discharge current;Макс. струм розряду від BMS;A;0.1;no;R;0;6553.5;;pdf/ha/pylxpweb/db;yes;
+input;83;;BMS charge voltage reference;Напруга заряду, рекомендована BMS;V;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;84;;BMS discharge cut-off voltage;Напруга відсічення розряду від BMS;V;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;85;;BMS status 0;Стан BMS 0;;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;86;;BMS status 1;Стан BMS 1;;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;87;;BMS status 2;Стан BMS 2;;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;88;;BMS status 3;Стан BMS 3;;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;89;;BMS status 4;Стан BMS 4;;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;90;6;BMS status 5 bit6 - discharge allowed (inferred);Стан BMS 5, біт 6 - розряд дозволено (висновок);;1;no;R;0;1;;pdf/ha/pylxpweb/db;yes;
+input;90;7;BMS status 5 bit7 - charge allowed (inferred);Стан BMS 5, біт 7 - заряд дозволено (висновок);;1;no;R;0;1;;pdf/ha/pylxpweb/db;yes;
+input;91;;BMS status 6;Стан BMS 6;;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;92;;BMS status 7;Стан BMS 7;;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;93;;BMS status 8;Стан BMS 8;;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;94;;BMS status 9;Стан BMS 9;;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;95;;Inverter-aggregated battery status;Зведений стан батареї (інвертор);;1;no;R;;;observed 3 (charge+discharge allowed) / 2 (discharge only) - bitmask hypothesis;pdf/ha/pylxpweb/db;yes;
+input;96;;Number of batteries in parallel;Кількість батарей паралельно;;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;97;;Battery capacity;Ємність батареї;Ah;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;98;;BMS battery current;Струм батареї від BMS;A;0.1;yes;R;-3276.8;3276.7;negative = discharge;pdf/ha/pylxpweb/db;yes;
+input;99;;BMS fault code;Код аварії BMS;;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;100;;BMS warning code;Код попередження BMS;;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;101;;Max cell voltage;Макс. напруга комірки;V;0.001;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;102;;Min cell voltage;Мін. напруга комірки;V;0.001;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;103;;Max cell temperature;Макс. температура комірки;°C;0.1;yes;R;;;;pdf/ha/pylxpweb/db;yes;
+input;104;;Min cell temperature;Мін. температура комірки;°C;0.1;yes;R;;;;pdf/ha/pylxpweb/db;yes;
+input;105;0-2;BMS firmware update state;Стан оновлення ПЗ BMS;;1;no;R;1;3;"1=in progress;2=success;3=failed";pdf/ha/pylxpweb/db;likely;
+input;105;4;Generator dry contact state;Стан сухого контакту генератора;;1;no;R;0;1;"0=off;1=on";pdf/ha/pylxpweb/db;likely;
+input;106;;BMS cycle count;Кількість циклів BMS;;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;107;;Battery voltage sampled by inverter;Напруга батареї (вимір інвертора);V;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;108;;Temperature T1 (BT / board);Температура T1 (BT / плата);°C;0.1;no;R;;;;pdf/pylxpweb/db;yes;
+input;109;;Temperature T2 (reserved);Температура T2 (резерв);°C;0.1;no;R;;;;pdf/pylxpweb/db;yes;
+input;110;;Temperature T3 (reserved);Температура T3 (резерв);°C;0.1;no;R;;;;pdf/pylxpweb/db;yes;
+input;111;;Mirror of I81 on TriP2 (spec: T4 reserved);Дзеркало I81 на TriP2 (за специфікацією T4);A;0.1;no;R;;;;pdf/pylxpweb/db;yes;
+input;112;;Mirror of I82 on TriP2 (spec: T5 reserved);Дзеркало I82 на TriP2 (за специфікацією T5);A;0.1;no;R;;;;pdf/pylxpweb/db;yes;
+input;113;0-1;Parallel role;Роль у паралелі;;1;no;R;1;3;"1=master;2=slave (3 observed = standalone?)";pdf/ha/pylxpweb/db;yes;
+input;113;2-3;Parallel phase;Фаза в паралелі;;1;no;R;1;3;"1=R;2=S;3=T";pdf/ha/pylxpweb/db;yes;
+input;113;4-5;Phase sequence;Чергування фаз;;1;no;R;0;1;"0=positive;1=negative";pdf/ha/pylxpweb/db;yes;
+input;113;8-15;Parallel count;Кількість у паралелі;;1;no;R;1;255;;pdf/ha/pylxpweb/db;yes;
+input;114;;On-grid load power (12K) / phase R on TriP;Навантаження в мережевому режимі (12K) / фаза R на TriP;W;1;no;R;;;;pdf/ha/db;likely;
+input;115;;Serial number chars 0-1;Серійний номер, символи 0-1;;1;no;R;;;ASCII;pdf/ha/db;yes;
+input;116;;Serial number chars 2-3;Серійний номер, символи 2-3;;1;no;R;;;ASCII;pdf/ha/db;yes;
+input;117;;Serial number chars 4-5;Серійний номер, символи 4-5;;1;no;R;;;ASCII;pdf/ha/db;yes;
+input;118;;Serial number chars 6-7;Серійний номер, символи 6-7;;1;no;R;;;ASCII;pdf/ha/db;yes;
+input;119;;Serial number chars 8-9;Серійний номер, символи 8-9;;1;no;R;;;ASCII;pdf/db;yes;
+input;120;;Half DC bus voltage (BusP);Напруга половини DC-шини;V;0.1;no;R;;;;pdf/ha/db;yes;
+input;121;;Generator voltage phase R;Напруга генератора фаза R;V;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;122;;Generator frequency;Частота генератора;Hz;0.01;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;123;;Generator power phase R;Потужність генератора фаза R;W;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;124;;Generator energy today;Енергія генератора за добу;kWh;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;125;;Generator energy total (low);Енергія генератора загалом (молодше);kWh;0.1;no;R;;;32-bit L/H;pdf/ha/pylxpweb/db;yes;
+input;126;;Generator energy total (high);Енергія генератора загалом (старше);kWh;0.1;no;R;;;;pdf/ha/db;yes;
+input;127;;Generator voltage phase S (3-phase) / EPS L1N (US);Напруга генератора фаза S (3ф) / EPS L1N (US);V;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;128;;Generator voltage phase T (3-phase) / EPS L2N (US);Напруга генератора фаза T (3ф) / EPS L2N (US);V;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;129;;EPS active power phase S;Активна потужність EPS фаза S;W;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;130;;EPS active power phase T;Активна потужність EPS фаза T;W;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;131;;EPS apparent power phase S;Повна потужність EPS фаза S;VA;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;132;;EPS apparent power phase T;Повна потужність EPS фаза T;VA;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;133;;EPS energy today phase S;Енергія EPS за добу фаза S;kWh;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;134;;EPS energy today phase T;Енергія EPS за добу фаза T;kWh;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;135;;EPS energy total phase S (low);Енергія EPS загалом фаза S (молодше);kWh;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;136;;EPS energy total phase S (high);Енергія EPS загалом фаза S (старше);kWh;0.1;no;R;;;;pdf/ha/db;yes;
+input;137;;EPS energy total phase T (low);Енергія EPS загалом фаза T (молодше);kWh;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;138;;EPS energy total phase T (high);Енергія EPS загалом фаза T (старше);kWh;0.1;no;R;;;;pdf/ha/db;yes;
+input;139;;Reactive power;Реактивна потужність;var;1;yes;R;;;;pdf/ha/db;likely;
+input;140;;AFCI current CH1 (spec) / constant 255 on TriP2;Струм AFCI CH1 (спец.) / стале 255 на TriP2;mA;1;no;R;;;;pdf/ha/db;unknown;
+input;141;;AFCI current CH2 (spec) / status word on TriP2;Струм AFCI CH2 (спец.) / слово стану на TriP2;;1;no;R;;;;pdf/ha/db;unknown;
+input;142;;AFCI current CH3 (spec) / packed bytes on TriP2;Струм AFCI CH3 (спец.) / упаковані байти на TriP2;;1;no;R;;;;pdf/ha/db;unknown;
+input;143;;AFCI current CH4 (spec) / state copy on TriP2;Струм AFCI CH4 (спец.) / копія стану на TriP2;;1;no;R;;;;pdf/ha/db;unknown;
+input;144;;AFCI flags (spec) / mirror of I176 on TriP2;Прапорці AFCI (спец.) / дзеркало I176 на TriP2;;1;no;R;;;spec bits0-3 ArcAlarm CH1-4, bits4-7 self-test fail CH1-4;pdf/ha/db;unknown;
+input;145;;AFCI arc CH1 (spec) / mirror of I177;Дуга AFCI CH1 (спец.) / дзеркало I177;;1;no;R;;;;pdf/ha/db;unknown;
+input;146;;AFCI arc CH2 (spec) / = high byte of I178;Дуга AFCI CH2 (спец.) / = старший байт I178;;1;no;R;;;;pdf/ha/db;unknown;
+input;147;;AFCI arc CH3;Дуга AFCI CH3;;1;no;R;;;;pdf/ha/db;unknown;
+input;148;;AFCI arc CH4;Дуга AFCI CH4;;1;no;R;;;;pdf/ha/db;unknown;
+input;149;;AFCI max arc CH1 (spec) / unknown counter on TriP2;Макс. дуга AFCI CH1 (спец.) / невідомий лічильник на TriP2;;1;no;R;;;;pdf/ha/db;unknown;
+input;150;;AFCI max arc CH2 (spec) / unknown 26-29 on TriP2;Макс. дуга AFCI CH2 (спец.) / невідоме 26-29;;1;no;R;;;;pdf/ha/db;unknown;
+input;151;;AFCI max arc CH3 (spec) / relay-state digits on TriP2;Макс. дуга AFCI CH3 (спец.) / цифри стану реле на TriP2;;1;no;R;;;observed 21111 in on-grid modes, 1111 in off-grid modes (64/136/192);pdf/ha/db;unknown;
+input;152;;AFCI max arc CH4 (spec) / constant 2856;Макс. дуга AFCI CH4 (спец.) / стале 2856;;1;no;R;;;;pdf/ha/db;unknown;
+input;153;;AC couple power phase R;Потужність AC Couple фаза R;W;1;yes;R;-32768;32767;;pdf/ha/pylxpweb/db;yes;
+input;154-161;;Auto-test trip values [0..7];Значення спрацювання автотесту [0..7];0.1V / 0.01Hz;1;no;R;;;;pdf;likely;
+input;162-169;;Auto-test trip times [0..7];Час спрацювання автотесту [0..7];ms;1;no;R;;;;pdf;likely;
+input;170;;Load power (on-grid, total);Потужність навантаження (загальна);W;1;yes;R;;;;pdf/ha/pylxpweb/db;yes;
+input;171;;Load energy today;Енергія навантаження за добу;kWh;0.1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;172;;Load energy total (low);Енергія навантаження загалом (молодше);kWh;0.1;no;R;;;"32-bit L/H. V23 table swaps L/H labels; data confirm 172=low";pdf/ha/pylxpweb/db;yes;
+input;173;;Load energy total (high);Енергія навантаження загалом (старше);kWh;0.1;no;R;;;;pdf/ha/db;yes;
+input;174;0-4;Safety DIP switch state;Стан DIP-перемикачів стандарту;;1;no;R;0;31;;pdf/ha/db;likely;
+input;174;8;EPS switch on;Перемикач EPS увімкнено;;1;no;R;0;1;;pdf/ha/db;likely;
+input;174;9;Generator dry contact on;Сухий контакт генератора увімкнено;;1;no;R;0;1;;pdf/ha/db;likely;
+input;174;10;Generator quick start shown;Показ швидкого старту генератора;;1;no;R;0;1;;pdf/ha/db;likely;
+input;174;15;Switch register in use;Регістр перемикачів використовується;;1;no;R;0;1;;pdf/ha/db;likely;
+input;175;;EPS overload reconnect countdown;Затримка повторного вмикання після перевантаження EPS;s;1;no;R;;;;pdf/db;likely;
+input;176;0-3;Exit reason: PV grid-on;Причина виходу: PV у мережу;;1;no;R;0;15;enum not published;pdf/ha/db;yes;
+input;176;4-7;Exit reason: PV charge + grid-on;Причина виходу: PV-заряд + мережа;;1;no;R;0;15;;pdf/ha/db;yes;
+input;176;8-11;Exit reason: battery grid-on;Причина виходу: батарея в мережу;;1;no;R;0;15;;pdf/ha/db;yes;
+input;176;12-15;Exit reason: PV+battery grid-on;Причина виходу: PV+батарея в мережу;;1;no;R;0;15;;pdf/ha/db;yes;
+input;177;0-3;Exit reason: PV charge;Причина виходу: PV-заряд;;1;no;R;0;15;;pdf/ha/db;yes;
+input;177;4-7;Exit reason: AC charge;Причина виходу: заряд від мережі;;1;no;R;0;15;;pdf/ha/db;yes;
+input;177;8-11;Exit reason: PV+AC charge;Причина виходу: PV+мережа заряд;;1;no;R;0;15;;pdf/ha/db;yes;
+input;177;12-15;Exit reason: EPS;Причина виходу: EPS;;1;no;R;0;15;;pdf/ha/db;yes;
+input;178;0-7;Charge disable reason;Причина заборони заряду;;1;no;R;0;255;;pdf/ha/db;yes;
+input;178;8-15;Discharge disable reason;Причина заборони розряду;;1;no;R;0;255;;pdf/ha/db;yes;
+input;179;;(undocumented);(не документовано);;1;no;R;;;;db;unknown;
+input;180;;Inverter power phase S;Потужність інвертора фаза S;W;1;no;R;;;;pdf/ha/db;yes;
+input;181;;Inverter power phase T;Потужність інвертора фаза T;W;1;no;R;;;;pdf/ha/db;yes;
+input;182;;Rectifier power phase S;Потужність випрямляча фаза S;W;1;no;R;;;;pdf/ha/db;yes;
+input;183;;Rectifier power phase T;Потужність випрямляча фаза T;W;1;no;R;;;;pdf/ha/db;yes;
+input;184;;Export power phase S;Експорт фаза S;W;1;no;R;;;;pdf/ha/db;yes;
+input;185;;Export power phase T;Експорт фаза T;W;1;no;R;;;;pdf/ha/db;yes;
+input;186;;Import power phase S;Імпорт фаза S;W;1;no;R;;;;pdf/ha/db;yes;
+input;187;;Import power phase T;Імпорт фаза T;W;1;no;R;;;;pdf/ha/db;yes;
+input;188;;Generator power phase S;Потужність генератора фаза S;W;1;no;R;;;;pdf/ha/db;yes;
+input;189;;Generator power phase T;Потужність генератора фаза T;W;1;no;R;;;;pdf/ha/db;yes;
+input;190;;Inverter RMS current phase S;Струм інвертора RMS фаза S;A;0.01;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;191;;Inverter RMS current phase T;Струм інвертора RMS фаза T;A;0.01;no;R;;;;pdf/ha/pylxpweb/db;yes;
+input;192;;Power factor phase S;Коефіцієнт потужності фаза S;;0.001;no;R;0;2000;same encoding as I19;pdf/ha/db;yes;
+input;193;;Grid voltage L1N (US split-phase);Напруга мережі L1N (US);V;0.1;no;R;;;;pdf/ha/pylxpweb/db;no;
+input;194;;Grid voltage L2N (US);Напруга мережі L2N (US);V;0.1;no;R;;;;pdf/ha/pylxpweb/db;no;
+input;195;;Generator voltage L1N (US);Напруга генератора L1N (US);V;0.1;no;R;;;;pdf/ha/pylxpweb/db;no;
+input;196;;Generator voltage L2N (US);Напруга генератора L2N (US);V;0.1;no;R;;;;pdf/ha/pylxpweb/db;no;
+input;197;;Inverter power L1N (US);Потужність інвертора L1N (US);W;1;no;R;;;;pdf/ha/pylxpweb/db;no;
+input;198;;Inverter power L2N (US);Потужність інвертора L2N (US);W;1;no;R;;;;pdf/ha/pylxpweb/db;no;
+input;199;;Rectifier power L1N (US);Потужність випрямляча L1N (US);W;1;no;R;;;;pdf/ha/pylxpweb/db;no;
+input;200;;Rectifier power L2N (US);Потужність випрямляча L2N (US);W;1;no;R;;;;pdf/ha/pylxpweb/db;no;
+input;201;;Export power L1N (US);Експорт L1N (US);W;1;no;R;;;;pdf/ha/pylxpweb/db;no;
+input;202;;Export power L2N (US);Експорт L2N (US);W;1;no;R;;;;pdf/ha/pylxpweb/db;no;
+input;203;;Import power L1N (US);Імпорт L1N (US);W;1;no;R;;;;pdf/ha/pylxpweb/db;no;
+input;204;;Import power L2N (US);Імпорт L2N (US);W;1;no;R;;;;pdf/ha/pylxpweb/db;no;
+input;205;;Power factor phase T;Коефіцієнт потужності фаза T;;0.001;no;R;0;2000;same encoding as I19;pdf/ha/db;yes;
+input;206;;AC couple power phase S;Потужність AC Couple фаза S;W;1;yes;R;;;;pdf/ha/db;yes;
+input;207;;AC couple power phase T;Потужність AC Couple фаза T;W;1;yes;R;;;;pdf/ha/db;yes;
+input;208;;On-grid load power phase S (TriP);Навантаження в мережевому режимі фаза S (TriP);W;1;no;R;;;;pdf/ha/db;yes;
+input;209;;On-grid load power phase T (TriP);Навантаження в мережевому режимі фаза T (TriP);W;1;no;R;;;;pdf/ha/db;yes;
+input;210;;One-click charge remaining time;Залишок часу швидкого заряду;s;1;no;R;;;;pdf/ha/pylxpweb/db;likely;
+input;211-213;;(undocumented);(не документовано);;1;no;R;;;;db;unknown;
+input;214;;NTC temperature INDC;Температура NTC INDC;°C;1;no;R;-40;125;;pdf/ha/db;likely;
+input;215;;NTC temperature DCDC-L;Температура NTC DCDC-L;°C;1;no;R;-40;125;;pdf/ha/db;likely;
+input;216;;NTC temperature DCDC-H;Температура NTC DCDC-H;°C;1;no;R;-40;125;;pdf/ha/db;likely;
+input;217-222;;PV4-PV6 voltage / power;Напруга / потужність PV4-PV6;V / W;0.1 / 1;no;R;;;;pdf/ha/pylxpweb/manual;no;
+input;223-231;;PV4-PV6 energy today / total;Енергія PV4-PV6 за добу / загалом;kWh;0.1;no;R;;;;pdf/ha/pylxpweb;no;
+input;232;;Smart load power;Потужність Smart Load;W;1;no;R;;;;pdf/ha/pylxpweb/db;likely;
+input;5000;;(battery area header word 0);(заголовок області батарей, слово 0);;1;no;R;;;;db;unknown;
+input;5001;;(battery area header word 1);(заголовок області батарей, слово 1);;1;no;R;;;;db;unknown;
+input;5002;;Module 1 status header;Модуль 1: заголовок стану;;1;no;R;;;;pylxpweb/db;yes;
+input;5003;;Module 1 full capacity;Модуль 1: повна ємність;Ah;1;no;R;;;;pylxpweb/db;yes;
+input;5004;;Module 1 charge voltage ref;Модуль 1: напруга заряду (BMS);V;0.1;no;R;;;;pylxpweb/db;yes;
+input;5005;;Module 1 charge current limit;Модуль 1: ліміт струму заряду;A;0.1;no;R;;;;pylxpweb/db;yes;
+input;5006;;Module 1 discharge current limit;Модуль 1: ліміт струму розряду;A;0.1;no;R;;;;pylxpweb/db;yes;
+input;5007;;Module 1 discharge cut-off voltage;Модуль 1: напруга відсічення;V;0.1;no;R;;;;pylxpweb/db;yes;
+input;5008;;Module 1 voltage;Модуль 1: напруга;V;0.01;no;R;;;;pylxpweb/db;yes;
+input;5009;;Module 1 current;Модуль 1: струм;A;0.1;yes;R;;;negative = discharge;pylxpweb/db;yes;
+input;5010;;Module 1 SOC (low) / SOH (high);Модуль 1: SOC (мол.) / SOH (ст.);%;1;no;R;;;;pylxpweb/db;yes;
+input;5011;;Module 1 cycle count;Модуль 1: цикли;;1;no;R;;;;pylxpweb/db;yes;
+input;5012;;Module 1 max cell temperature;Модуль 1: макс. температура комірки;°C;0.1;yes;R;;;;pylxpweb/db;yes;
+input;5013;;Module 1 min cell temperature;Модуль 1: мін. температура комірки;°C;0.1;yes;R;;;;pylxpweb/db;yes;
+input;5014;;Module 1 max cell voltage;Модуль 1: макс. напруга комірки;V;0.001;no;R;;;;pylxpweb/db;yes;
+input;5015;;Module 1 min cell voltage;Модуль 1: мін. напруга комірки;V;0.001;no;R;;;;pylxpweb/db;yes;
+input;5016;;Module 1 cell# of max temp (low) / min temp (high);Модуль 1: № комірки з макс. (мол.) / мін. (ст.) температурою;;1;no;R;;;;pylxpweb/db;yes;
+input;5017;;Module 1 cell# of max volt (low) / min volt (high);Модуль 1: № комірки з макс. (мол.) / мін. (ст.) напругою;;1;no;R;;;;pylxpweb/db;yes;
+input;5018;;Module 1 firmware version (major.minor);Модуль 1: версія ПЗ;;1;no;R;;;;pylxpweb/db;yes;
+input;5019-5026;;Module 1 serial number (ASCII, 8 words);Модуль 1: серійний номер (ASCII);;1;no;R;;;;pylxpweb/db;yes;
+input;5027-5031;;Module 1 offsets 25-29 (unknown);Модуль 1: зміщення 25-29 (невідомо);;1;no;R;;;;pylxpweb/db;unknown;
+input;5032-5061;;Module 2 block (same layout, base 5032);Модуль 2: блок (та сама структура);;;;;;;;pylxpweb/db;yes;
+input;5062-5091;;Module 3 block;Модуль 3: блок;;;;;;;;pylxpweb/db;yes;
+input;5092-5121;;Module 4 block;Модуль 4: блок;;;;;;;;pylxpweb/db;yes;
+input;5122-5126;;(beyond 4th slot);(після 4-го слота);;1;no;R;;;;pylxpweb/db;unknown;
+holding;0-1;;Model / feature code (HOLD_MODEL);Код моделі та опцій (HOLD_MODEL);;1;no;R;;;;;yes;
+holding;2-6;;Serial number (ASCII, 5 words);Серійний номер (ASCII);;1;no;R;;;;;yes;
+holding;7;;Firmware code 0/1;Код прошивки 0/1;;1;no;R;;;ASCII model/derived model code;pdf/ha;yes;
+holding;8;;Firmware code 2/3;Код прошивки 2/3;;1;no;R;;;ASCII ODM/region code;pdf/ha;yes;
+holding;9;;Slave CPU / Comm CPU version;Версія ПЗ резервного CPU / CPU зв'язку;;1;no;R;;;low byte slave ver, high byte com ver;pdf/ha/pylxpweb/db;yes;
+holding;10;;Control CPU / external FW version;Версія ПЗ керуючого CPU / зовнішня;;1;no;R;;;low byte cntl ver, high byte FW ver;pdf/ha/pylxpweb/db;yes;
+holding;11;0;(reserved);(резерв);;1;no;RW;0;1;;pdf/ha;likely;high
+holding;11;1;Reset all settings to default;Скинути всі налаштування до заводських;;1;no;RW;0;1;1=reset;pdf/ha;likely;high
+holding;11;2;Reset adjustments / calibration;Скинути калібрування;;1;no;RW;0;1;1=reset;pdf/ha;likely;high
+holding;11;3;Clear energy counters;Очистити лічильники енергії;;1;no;RW;0;1;1=clear;pdf/ha;likely;high
+holding;11;7;Restart inverter;Перезапустити інвертор;;1;no;RW;0;1;1=restart;pdf/ha/manual;likely;medium
+holding;12;0-7;Time: year;Час: рік;;1;no;RW;17;255;offset from 2000;pdf/ha;yes;low
+holding;12;8-15;Time: month;Час: місяць;;1;no;RW;1;12;;pdf/ha;yes;low
+holding;13;0-7;Time: day;Час: день;;1;no;RW;1;31;;pdf/ha;yes;low
+holding;13;8-15;Time: hour;Час: година;;1;no;RW;0;23;;pdf/ha;yes;low
+holding;14;0-7;Time: minute;Час: хвилина;;1;no;RW;0;59;;pdf/ha;yes;low
+holding;14;8-15;Time: second;Час: секунда;;1;no;RW;0;59;;pdf/ha;yes;low
+holding;15;;Modbus communication address;Адреса Modbus;;1;no;RW;0;150;;pdf/ha/pylxpweb/db;yes;high
+holding;16;;Language;Мова;;1;no;RW;0;1;"0=English;1=German";pdf/ha/pylxpweb/db;likely;low
+holding;17-18;;(undocumented);(не документовано);;1;no;RW;;;;db;unknown;high
+holding;19;;Device type code (DTC);Код типу пристрою;;1;no;R;;;;pdf/ha/pylxpweb/db;yes;
+holding;20;;PV input mode;Режим входів PV;;1;no;RW;0;4;"TriP 6-20k: 0=no PV;1=PV1 in;2=PV2 in;3=PV1&2 parallel;4=PV1&2 separate (V23 enum for TriP); generic LXP: 0-6";pdf/ha/pylxpweb/db/manual;yes;medium
+holding;21;0;EPS enable;Увімкнення EPS;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;21;1;Over-frequency derating enable;Зниження потужності при підвищеній частоті;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;high
+holding;21;2;DRMS enable;DRMS (AU);;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;high
+holding;21;3;LVRT enable;Проходження провалів напруги (LVRT);;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;high
+holding;21;4;Anti-islanding enable;Захист від острівного режиму;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;high
+holding;21;5;Neutral detect enable;Контроль нейтралі;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;high
+holding;21;6;Grid-on power soft start enable;Плавний старт потужності в мережі;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;high
+holding;21;7;AC charge enable;Заряд від мережі (AC charge);;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;low
+holding;21;8;Seamless EPS switching;Безперервне перемикання на EPS;;1;no;RW;0;1;;pdf/ha/pylxpweb/db/manual;yes;medium
+holding;21;9;Set to standby (0=standby, 1=power on);Режим очікування (0=standby, 1=увімк.);;1;no;RW;0;1;"0=standby;1=normal";pdf/ha/pylxpweb/db/manual;yes;medium
+holding;21;10;Forced discharge enable;Примусовий розряд;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;low
+holding;21;11;Charge priority (charge first) enable;Пріоритет заряду (Charge first);;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;low
+holding;21;12;ISO (insulation) detection enable;Контроль ізоляції;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;high
+holding;21;13;GFCI enable;Контроль струму витоку (GFCI);;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;high
+holding;21;14;DCI enable;Контроль DC-складової;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;high
+holding;21;15;Feed-in grid (export) enable;Дозвіл експорту в мережу;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;low
+holding;22;;PV start voltage (Vpv start);Напруга старту PV (Vpv start);V;0.1;no;RW;90;500;;pdf/ha/pylxpweb/db/manual;yes;medium
+holding;23;;Grid connect waiting time;Час очікування підключення до мережі;s;1;no;RW;30;600;;pdf/ha/pylxpweb/db;yes;high
+holding;24;;Grid reconnect time;Затримка повторного підключення;s;1;no;RW;0;900;;pdf/ha/pylxpweb/db/manual;yes;high
+holding;25;;Grid connect voltage low limit;Нижня межа напруги підключення;V;0.1;no;RW;;;;pdf/ha/pylxpweb/db;yes;high
+holding;26;;Grid connect voltage high limit;Верхня межа напруги підключення;V;0.1;no;RW;;;;pdf/ha/pylxpweb/db;yes;high
+holding;27;;Grid connect frequency low limit;Нижня межа частоти підключення;Hz;0.01;no;RW;;;;pdf/ha/pylxpweb/db;yes;high
+holding;28;;Grid connect frequency high limit;Верхня межа частоти підключення;Hz;0.01;no;RW;;;;pdf/ha/pylxpweb/db;yes;high
+holding;29-40;;Grid voltage protection stages 1-3: low/high limits and trip times;Захист за напругою, ступені 1-3: межі та часи спрацювання;V / cycles;0.1 / 1;no;RW;;;;pdf/ha/db/manual;yes;high
+holding;41;;Grid voltage 10-min moving average high;Верхня межа 10-хв середньої напруги;V;0.1;no;RW;;;;pdf/ha/db;yes;high
+holding;42-53;;Grid frequency protection stages 1-3: low/high limits and trip times;Захист за частотою, ступені 1-3: межі та часи;Hz / cycles;0.01 / 1;no;RW;;;;pdf/ha/db/manual;yes;high
+holding;54;;Max Q percent for Q(V);Макс. Q для Q(V);%;1;no;RW;0;100;;pdf/ha/db;likely;high
+holding;55;;Q(V) V1L;Q(V) V1L;V;0.1;no;RW;;;;pdf/ha/db;likely;high
+holding;56;;Q(V) V2L;Q(V) V2L;V;0.1;no;RW;;;;pdf/ha/db;likely;high
+holding;57;;Q(V) V1H;Q(V) V1H;V;0.1;no;RW;;;;pdf/ha/db;likely;high
+holding;58;;Q(V) V2H;Q(V) V2H;V;0.1;no;RW;;;;pdf/ha/db;likely;high
+holding;59;;Reactive power control mode;Режим керування реактивною потужністю;;1;no;RW;0;7;"0=unit PF;1=fixed PF;2=PF(P) default;3=PF(P) custom;4=Q percent;5=Q(V);6/7 per spec";pdf/ha/pylxpweb/db;yes;high
+holding;60;;Active power limit percent;Обмеження активної потужності;%;1;no;RW;0;100;;pdf/ha/pylxpweb/db;yes;high
+holding;61;;Reactive power percent;Реактивна потужність, відсоток;%;1;no;RW;0;60;;pdf/ha/pylxpweb/db;yes;high
+holding;62;;Power factor command;Команда коефіцієнта потужності;;0.001;no;RW;750;2000;750-1000 lagging / 1750-2000 leading;pdf/ha/pylxpweb/db;yes;high
+holding;63;;Power soft-start slope;Швидкість наростання потужності;‰/min;1;no;RW;1;4000;;pdf/ha/db;yes;high
+holding;64;;Charge power limit (system);Обмеження потужності заряду;kW;0.1;no;RW;0;65535;;pdf/ha/pylxpweb/db;yes;low
+holding;65;;Discharge power limit (system);Обмеження потужності розряду;kW;0.1;no;RW;0;65535;;pdf/ha/pylxpweb/db;yes;low
+holding;66;;AC charge power;Потужність заряду від мережі;kW;0.1;no;RW;0;65535;;pdf/ha/pylxpweb/db;yes;low
+holding;67;;AC charge stop SOC;SOC завершення заряду від мережі;%;1;no;RW;0;100;;pdf/ha/pylxpweb/db;yes;low
+holding;68;;AC charge window 1 start;Заряд від мережі, вікно 1, початок;hh:mm;1;no;RW;;;packed: low byte hour, high byte minute;pdf/ha/pylxpweb/db;yes;low
+holding;69;;AC charge window 1 end;Заряд від мережі, вікно 1, кінець;hh:mm;1;no;RW;;;packed;pdf/ha/pylxpweb/db;yes;low
+holding;70;;AC charge window 2 start;Заряд від мережі, вікно 2, початок;hh:mm;1;no;RW;;;packed;pdf/ha/pylxpweb/db;yes;low
+holding;71;;AC charge window 2 end;Заряд від мережі, вікно 2, кінець;hh:mm;1;no;RW;;;packed;pdf/ha/pylxpweb/db;yes;low
+holding;72;;AC charge window 3 start;Заряд від мережі, вікно 3, початок;hh:mm;1;no;RW;;;packed;pdf/ha/pylxpweb/db;yes;low
+holding;73;;AC charge window 3 end;Заряд від мережі, вікно 3, кінець;hh:mm;1;no;RW;;;packed;pdf/ha/pylxpweb/db;yes;low
+holding;74;;Charge-first (PV) power;Потужність режиму Charge first;kW;0.1;no;RW;;;;pdf/ha/pylxpweb/db;yes;low
+holding;75;;Charge-first stop SOC;SOC завершення Charge first;%;1;no;RW;0;100;;pdf/ha/pylxpweb/db;yes;low
+holding;76-81;;Charge-first windows 1-3 (start/end);Вікна Charge first 1-3 (початок/кінець);hh:mm;1;no;RW;;;packed hour/minute;pdf/ha/pylxpweb/db;yes;low
+holding;82;;Forced discharge power;Потужність примусового розряду;kW;0.1;no;RW;;;;pdf/ha/pylxpweb/db;yes;low
+holding;83;;Forced discharge stop SOC;SOC завершення примусового розряду;%;1;no;RW;0;100;;pdf/ha/pylxpweb/db;yes;low
+holding;84-89;;Forced discharge windows 1-3 (start/end);Вікна примусового розряду 1-3;hh:mm;1;no;RW;;;packed hour/minute;pdf/ha/pylxpweb/db;yes;low
+holding;90;;EPS output voltage setting;Напруга виходу EPS;V;1;no;RW;;;230/240/277/208/220 (literal volts);pdf/ha/pylxpweb/db;yes;medium
+holding;91;;EPS output frequency setting;Частота виходу EPS;Hz;1;no;RW;;;50/60 (literal);pdf/ha/pylxpweb/db;yes;medium
+holding;92;;Lock-in grid voltage for Q(V);Напруга блокування Q(V);V;0.1;no;RW;;;;pdf/ha/db;likely;high
+holding;93;;Lock-out grid voltage for Q(V);Напруга розблокування Q(V);V;0.1;no;RW;;;;pdf/ha/db;likely;high
+holding;94;;Lock-in power for PF(P);Потужність блокування PF(P);%;1;no;RW;;;;pdf/ha/db;likely;high
+holding;95;;Lock-out power for PF(P);Потужність розблокування PF(P);%;1;no;RW;;;;pdf/ha/db;likely;high
+holding;96-97;;PF(P) curve points;Точки кривої PF(P);;1;no;RW;;;;pdf/ha/db;likely;high
+holding;98;;(undocumented);(не документовано);;1;no;RW;;;;db;unknown;high
+holding;99;;Lead-acid charge voltage reference;Напруга заряду (свинцеві АКБ);V;0.1;no;RW;500;590;;pdf/ha/pylxpweb/db;yes;medium
+holding;100;;Lead-acid discharge cut-off voltage;Напруга відсічення (свинцеві АКБ);V;0.1;no;RW;400;520;;pdf/ha/pylxpweb/db;yes;medium
+holding;101;;Charge current limit;Обмеження струму заряду;A;1;no;RW;0;140;;pdf/ha/pylxpweb/db/manual;yes;medium
+holding;102;;Discharge current limit;Обмеження струму розряду;A;1;no;RW;0;140;;pdf/ha/pylxpweb/db;yes;medium
+holding;103;;Max feed-in (export) power;Макс. потужність експорту в мережу;%;1;no;RW;0;100;;pdf/ha/pylxpweb/db;yes;medium
+holding;104;;(undocumented);(не документовано);;1;no;RW;;;;db;unknown;high
+holding;105;;On-grid discharge cut-off SOC (EOD);SOC відсічення розряду в мережевому режимі;%;1;no;RW;10;90;;pdf/ha/pylxpweb/db;yes;medium
+holding;106;;Lead-acid discharge temperature low limit;Нижня межа температури розряду (свинцеві);°C;0.1;yes;RW;;;;pdf/ha/db;yes;medium
+holding;107;;Lead-acid discharge temperature high limit;Верхня межа температури розряду (свинцеві);°C;0.1;yes;RW;;;;pdf/ha/db;yes;medium
+holding;108;;Lead-acid charge temperature low limit;Нижня межа температури заряду (свинцеві);°C;0.1;yes;RW;;;;pdf/ha/db;yes;medium
+holding;109;;Lead-acid charge temperature high limit;Верхня межа температури заряду (свинцеві);°C;0.1;yes;RW;;;;pdf/ha/db;yes;medium
+holding;110;0;PV grid-off enable;PV без мережі (PVGridOff);;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;110;1;Fast zero export enable;Швидкий нульовий експорт;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;110;2;Micro-grid enable;Мікромережа;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;110;3;Battery shared (parallel);Спільна батарея (паралель);;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;110;4;Charge last enable;Заряд в останню чергу;;1;no;RW;0;1;;pdf/ha/pylxpweb/db/manual;yes;low
+holding;110;5-6;CT sample ratio (low 2 bits);Коефіцієнт CT (молодші 2 біти);;1;no;RW;0;3;"0=1/1000;1=1/3000;2=1/2000; on 12K combined with bits12-13 into 4-bit value: 3=1/4000;4=1/6000";pdf/ha/pylxpweb/db;yes;high
+holding;110;7;Buzzer (off-grid) / dry contact control (12K);Звуковий сигнал / сухий контакт (12K);;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;low
+holding;110;8-9;PV CT sample type / L2N CT reuse (12K);Тип CT PV / повторне використання CT;;1;no;RW;0;2;"12K: 0=no reuse;1=spec load;2=AC couple power";pdf/ha/pylxpweb/db;yes;high
+holding;110;10;Take load together (12K: on-grid enable);Спільне навантаження (12K: у мережі);;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;110;11;On-grid working mode / consistency check mask (12K);Режим роботи / маска перевірки узгодженості (12K);;1;no;RW;0;1;;pdf/ha/pylxpweb/db;likely;high
+holding;110;12-13;PV CT sample ratio (high 2 bits on 12K);Коефіцієнт CT PV (старші біти 12K);;1;no;RW;0;3;"0=1/1000;1=1/3000;2=1/2000";pdf/ha/pylxpweb/db;yes;high
+holding;110;14-15;Green mode / eco mode bits;Режим Green/Eco;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;low
+holding;110;14;Green mode / absolute zero export (12K);Green mode / абсолютний нульовий експорт (12K);;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;110;15;Eco mode / EPS relay on ahead 10 ms (12K);Eco mode / раннє вмикання реле EPS (12K);;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;111;;(undocumented);(не документовано);;1;no;RW;;;;db;unknown;high
+holding;112;;System type (single/parallel);Тип системи (одиночна/паралель);;1;no;RW;0;4;"0=single;1=1-phase parallel;2=slave;3=3-phase parallel master;4=...";pdf/ha/pylxpweb/db;yes;high
+holding;113;;Set composed phase;Задати фазу в складі системи;;1;no;RW;;;;pdf/ha/db;yes;high
+holding;114;;Clear function;Функція очищення;;1;no;RW;1;1;;pdf/ha/db;likely;high
+holding;115;;Over-frequency derating start point;Початок зниження потужності за частотою;Hz;0.01;no;RW;;;;pdf/ha/db;yes;high
+holding;116;;Start-discharge grid power threshold (PtoUserStartDischg);Поріг імпорту для старту розряду;W;1;no;RW;50;;;pdf/ha/pylxpweb/db/manual;yes;low
+holding;117;;Start-charge grid power threshold (PtoUserStartChg);Поріг імпорту для старту заряду;W;1;yes;RW;;;;pdf/ha/db;yes;low
+holding;118;;Battery voltage to start derating (lead-acid);Напруга батареї для початку зниження потужності;V;0.1;no;RW;;;;pdf/ha/pylxpweb/db;yes;medium
+holding;119;;CT power offset;Зміщення потужності CT;W;1;yes;RW;-1000;1000;;pdf/ha/pylxpweb/db;yes;medium
+holding;120;0;Half-hour AC charge start enable;Старт AC-заряду по півгодинах;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;low
+holding;120;1-3;AC charge type;Тип заряду від мережі;;1;no;RW;0;3;"0=disabled;1=by time;2=by voltage;3=by SOC";pdf/ha/pylxpweb/db;yes;low
+holding;120;4-5;Discharge control type;Тип керування розрядом;;1;no;RW;0;2;"0=voltage;1=SOC;2=both";pdf/ha/pylxpweb/db;yes;medium
+holding;120;6;On-grid EOD type;Тип EOD у мережі;;1;no;RW;0;1;"0=voltage;1=SOC";pdf/ha/pylxpweb/db;yes;medium
+holding;120;7;Generator charge type;Тип заряду від генератора;;1;no;RW;0;1;"0=voltage;1=SOC";pdf/ha/pylxpweb/db;yes;low
+holding;120;8;Per-phase (independent) compensation / separate zero export;Пофазна компенсація (окремий нульовий експорт);;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;123;;(undocumented);(не документовано);;1;no;RW;;;;db;unknown;high
+holding;124;;Over-frequency derating end point;Кінець зниження за частотою;Hz;0.01;no;RW;5000;5200;;pdf/ha/db;yes;high
+holding;125;;SOC low limit for EPS discharge;Нижня межа SOC для розряду на EPS;%;1;no;RW;0;EOD;;pdf/ha/pylxpweb/db;yes;medium
+holding;126-131;;Optimal charge/discharge 48 half-hour slots;48 півгодинних слотів оптимального заряду/розряду;;1;no;RW;;;"2 bits per slot: 0=none;1=AC charge;2=PV charge;3=discharge";pdf/ha/db;likely;low
+holding;132;0-7;Cell voltage low limit (BMS);Нижня межа напруги комірки;V;0.1;no;R;;;;ha(ant0nkr)/luxmodbus/db;likely;high
+holding;132;8-15;Cell voltage high limit (BMS);Верхня межа напруги комірки;V;0.1;no;R;;;;ha(ant0nkr)/luxmodbus/db;likely;high
+holding;133;;(undocumented on TriP2);(не документовано на TriP2);;1;no;R;;;;pdf/ha/db;unknown;high
+holding;134;;Under-frequency derating start point;Початок підвищення потужності при зниженій частоті;Hz;0.01;no;RW;4500;5000;;pdf/ha/db;yes;high
+holding;135;;Under-frequency derating end point;Кінець підвищення потужності при зниженій частоті;Hz;0.01;no;RW;4500;5000;;pdf/ha/db;yes;high
+holding;136;;Over-frequency derating ratio;Нахил зниження потужності за частотою;%Pm/Hz;1;no;RW;1;100;;pdf/ha/db;yes;high
+holding;137;;Specific load compensation max;Макс. компенсація спецнавантаження;W;1;no;RW;0;65535;;pdf/ha/db;likely;medium
+holding;138-143;;Charge/discharge/AC charge/forced charge/forced discharge/active power percent;Відсотки потужності заряду/розряду/AC/примусових/активної;%;0.1;no;RW;0;1000;;pdf/ha/db;likely;medium
+holding;144;;Float charge voltage;Напруга підтримувального заряду;V;0.1;no;RW;500;560;;pdf/ha/pylxpweb/db;yes;medium
+holding;145;;Output priority;Пріоритет виходу;;1;no;RW;0;3;"0=battery first;1=PV first;2=AC first";pdf/ha/pylxpweb/db;no;medium
+holding;146;;Line mode;Режим лінії;;1;no;RW;0;2;"0=APL 90-280V 20ms;1=UPS 170-280V 10ms;2=GEN";pdf/ha/pylxpweb/db;no;medium
+holding;147;;Battery capacity (unmatched batteries);Ємність батареї (без BMS);Ah;1;no;RW;0;10000;;pdf/ha/pylxpweb/db;likely;low
+holding;148;;Battery nominal voltage (unmatched);Номінальна напруга батареї (без BMS);V;0.1;no;RW;400;590;;pdf/ha/pylxpweb/db;likely;medium
+holding;149;;Equalization voltage;Напруга вирівнювального заряду;V;0.1;no;RW;500;590;;pdf/ha/pylxpweb/db;likely;medium
+holding;150;;Equalization interval;Інтервал вирівнювання;day;1;no;RW;0;365;;pdf/ha/pylxpweb/db;likely;low
+holding;151;;Equalization time;Тривалість вирівнювання;h;1;no;RW;0;24;;pdf/ha/pylxpweb/db;likely;low
+holding;152-157;;AC-first load windows (start/end hours x3);Вікна AC-first для навантаження (години);h;1;no;RW;0;23;;pdf/ha/db;no;low
+holding;158;;AC charge start voltage;Напруга початку заряду від мережі;V;0.1;no;RW;385;520;;pdf/ha/pylxpweb/db;yes;low
+holding;159;;AC charge end voltage;Напруга завершення заряду від мережі;V;0.1;no;RW;480;590;;pdf/ha/pylxpweb/db;yes;low
+holding;160;;AC charge start SOC;SOC початку заряду від мережі;%;1;no;RW;0;90;;pdf/ha/pylxpweb/db;yes;low
+holding;161;;(blank in V23);(порожньо у V23);;1;no;RW;;;;ha/pylxpweb/pdf/db;unknown;medium
+holding;162;;Battery low voltage alarm;Напруга попередження низького заряду;V;0.1;no;RW;400;500;;pdf/ha/pylxpweb/db;likely;medium
+holding;163;;Battery low voltage recovery;Напруга відновлення після попередження;V;0.1;no;RW;420;520;;pdf/ha/pylxpweb/db;likely;medium
+holding;164;;Battery low SOC alarm;SOC попередження низького заряду;%;1;no;RW;0;90;;pdf/ha/pylxpweb/db;likely;medium
+holding;165;;Battery low SOC recovery;SOC відновлення;%;1;no;RW;20;100;;pdf/ha/pylxpweb/db;likely;medium
+holding;166;;Battery-low to utility voltage;Напруга переходу на мережу при розряді;V;0.1;no;RW;444;514;;pdf/ha/pylxpweb/db;likely;medium
+holding;167;;Battery-low to utility SOC;SOC переходу на мережу при розряді;%;1;no;RW;0;100;;pdf/ha/pylxpweb/db;likely;medium
+holding;168;;AC charge battery current;Струм заряду від мережі;A;1;no;RW;0;140;;pdf/ha/pylxpweb/db;yes;medium
+holding;169;;On-grid EOD voltage;Напруга відсічення в мережевому режимі;V;0.1;no;RW;400;560;;pdf/ha/pylxpweb/db;yes;medium
+holding;170;;(undocumented);(не документовано);;1;no;RW;;;;db;unknown;high
+holding;171-174;;SOC curve calibration points (V1,V2,SOC1,SOC2);Точки калібрування кривої SOC;V / %;0.1 / 1;no;RW;;;;pdf/ha/db;likely;high
+holding;175;;SOC curve inner resistance;Внутрішній опір для кривої SOC;mΩ;1;no;RW;0;100;;pdf/ha/db;likely;high
+holding;176;;Max grid (AC) input power;Макс. вхідна потужність мережі;kW;0.1;no;RW;;;;pdf/ha/pylxpweb/db;yes;medium
+holding;177;;Generator rated power;Номінальна потужність генератора;kW;0.1;no;RW;;;;pdf/ha/pylxpweb/db/manual;yes;medium
+holding;178;0-7;Fan 1 max speed (probable);Макс. швидкість вентилятора 1 (ймовірно);%;0.5;no;R;;;;luxmodbus/db;unknown;none
+holding;178;8-15;Fan 2 max speed (probable);Макс. швидкість вентилятора 2 (ймовірно);%;0.5;no;R;;;;luxmodbus/db;unknown;none
+holding;179;0;AC CT direction reversed;Зворотний напрям CT мережі;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;179;1;PV CT direction / total load compensation;Напрям CT PV / компенсація загального навантаження;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;179;2;AFCI / PV arc alarm clear;Скидання тривоги дуги PV;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;low
+holding;179;3;Battery wake-up / PV sell to grid;Пробудження батареї / продаж PV;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;179;4;Watt-volt (P(V)) enable;P(V) увімкнено;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;high
+holding;179;5;Trip time unit;Одиниця часу спрацювання;;1;no;RW;0;1;"0=cycles;1=ms?";pdf/ha/pylxpweb/db;yes;high
+holding;179;6;Active power limit mode;Режим обмеження активної потужності;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;high
+holding;179;7;Grid peak shaving;Зрізання піків мережі;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;low
+holding;179;8;Generator peak shaving;Зрізання піків генератора;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;low
+holding;179;9;Battery charge control (by SOC/V);Керування зарядом;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;179;10;Battery discharge control;Керування розрядом;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;179;11;AC coupling;AC Coupling;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;179;12;PV arc detection;Детектор дуги PV;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;179;13;Smart load;Smart Load;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;low
+holding;179;14;RSD disable;Вимкнути RSD;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;179;15;On-grid always on;Завжди в мережі;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;180;;AFCI arc threshold;Поріг детектора дуги;;1;no;RW;;;;pdf/ha/db;likely;medium
+holding;181;;Volt-watt V1;P(V) V1;V;0.1;no;RW;;;;pdf/ha/db;likely;high
+holding;182;;Volt-watt V2;P(V) V2;V;0.1;no;RW;;;;pdf/ha/db;likely;high
+holding;183;;Volt-watt delay time;Затримка P(V);;1;no;RW;;;;pdf/ha/db;likely;high
+holding;184;;Volt-watt P2;P(V) P2;%;1;no;RW;0;200;;pdf/ha/db;likely;high
+holding;185;;Vref for Q(V);Опорна напруга Q(V);V;0.1;no;RW;;;;pdf/ha/db;likely;high
+holding;186;;Vref filter time;Час фільтра Vref;s;1;no;RW;300;5000;;pdf/ha/db;likely;high
+holding;187-188;;Q3/Q4 for Q(V);Q3/Q4 для Q(V);%;1;no;RW;;;;pdf/ha/db;likely;high
+holding;189-192;;PF(P)/Q(P) points P1-P4;Точки Q(P) P1-P4;%;1;no;RW;;;;pdf/ha/pylxpweb/db;likely;high
+holding;193;;Under-frequency increase ratio;Нахил підвищення потужності при зниженій частоті;%Pm/Hz;1;no;RW;1;100;;pdf/ha/db;likely;high
+holding;194;;Generator charge start voltage;Напруга початку заряду від генератора;V;0.1;no;RW;;;;pdf/ha/pylxpweb/db;yes;low
+holding;195;;Generator charge end voltage;Напруга завершення заряду від генератора;V;0.1;no;RW;;;;pdf/ha/pylxpweb/db;yes;low
+holding;196;;Generator charge start SOC;SOC початку заряду від генератора;%;1;no;RW;;;;pdf/ha/pylxpweb/db;yes;low
+holding;197;;Generator charge end SOC;SOC завершення заряду від генератора;%;1;no;RW;;;;pdf/ha/pylxpweb/db;yes;low
+holding;198;;Max generator charge battery current;Макс. струм заряду від генератора;A;1;no;RW;0;4000;;pdf/ha/pylxpweb/db;yes;low
+holding;199;;Over-temperature derate point;Точка зниження потужності за температурою;°C;0.1;no;RW;600;900;;pdf/ha/db;likely;high
+holding;200;;(undocumented) 30464;(не документовано) 30464;;1;no;RW;;;;db;unknown;high
+holding;201;;Charge-first end voltage;Напруга завершення Charge first;V;0.1;no;RW;480;590;;pdf/ha/db;yes;low
+holding;202;;Forced discharge end voltage;Напруга завершення примусового розряду;V;0.1;no;RW;400;560;;pdf/ha/pylxpweb/db;yes;medium
+holding;203;;Grid regulation (country code);Стандарт мережі (код країни);;1;no;RW;0;26;see V23 grid regulation list;pdf/ha/db;yes;high
+holding;204;;Lead-acid capacity;Ємність свинцевої АКБ;Ah;1;no;RW;50;5000;;pdf/ha/db/manual;likely;low
+holding;205;;Grid type;Тип мережі;;1;no;RW;0;5;"three-phase: 0=Delta 230/230;1=Star 120/208;2=Star 240/415;3=Star 230/400;4=NULL;5=Star 220/380";pdf/ha/db;yes;high
+holding;206;;Grid peak shaving power;Потужність зрізання піків мережі;kW;0.1;no;RW;0;255;;pdf/ha/pylxpweb/db;yes;low
+holding;207;;Grid peak shaving SOC;SOC зрізання піків;%;1;no;RW;0;100;;pdf/ha/pylxpweb/db;yes;low
+holding;208;;Grid peak shaving voltage;Напруга зрізання піків;V;0.1;no;RW;480;590;;pdf/ha/pylxpweb/db;yes;low
+holding;209-212;;Peak shaving windows 1-2 (start/end hour);Вікна зрізання піків 1-2 (години);h;1;no;RW;0;23;;pdf/ha/db;yes;low
+holding;213;;Smart load on voltage;Напруга вмикання Smart Load;V;0.1;no;RW;480;590;;pdf/ha/db;likely;low
+holding;214;;Smart load off voltage;Напруга вимикання Smart Load;V;0.1;no;RW;400;520;;pdf/ha/db;likely;low
+holding;215;;Smart load on SOC;SOC вмикання Smart Load;%;1;no;RW;0;100;;pdf/ha/db;likely;low
+holding;216;;Smart load off SOC;SOC вимикання Smart Load;%;1;no;RW;0;100;;pdf/ha/db;likely;low
+holding;217;;Smart load start PV power;Потужність PV для вмикання Smart Load;kW;0.1;no;RW;0;120;;pdf/ha/db;likely;low
+holding;218;;Grid peak shaving SOC 2;SOC зрізання піків 2;%;1;no;RW;0;100;;pdf/ha/pylxpweb/db;likely;low
+holding;219;;Grid peak shaving voltage 2;Напруга зрізання піків 2;V;0.1;no;RW;480;590;;pdf/ha/pylxpweb/db;likely;low
+holding;220;;AC couple start SOC;SOC вмикання AC Couple;%;1;no;RW;0;100;;pdf/ha/db;likely;low
+holding;221;;AC couple end SOC;SOC вимикання AC Couple;%;1;no;RW;0;255;;pdf/ha/db;likely;low
+holding;222;;AC couple start voltage;Напруга вмикання AC Couple;V;0.1;no;RW;400;595;;pdf/ha/db;likely;low
+holding;223;;AC couple end voltage;Напруга вимикання AC Couple;V;0.1;no;RW;420;800;;pdf/ha/db;likely;low
+holding;224;0-7;LCD version;Версія LCD;;1;no;R;0;255;;pdf/ha/db;likely;
+holding;224;8;LCD screen type;Тип екрана LCD;;1;no;R;0;1;"0=B size;1=S size";pdf/ha/db;likely;
+holding;224;9-15;LCD ODM code;Код ODM LCD;;1;no;R;0;127;;pdf/ha/db;likely;
+holding;225;;LCD advanced-page password;Пароль сторінки налаштувань LCD;;1;no;RW;0;65535;;pdf/ha/db;yes;high
+holding;226;7;Parallel data sync enable (hypothesis);Синхронізація даних паралелі (гіпотеза);;1;no;RW;0;1;;ha/db;likely;medium
+holding;227;;Stop-charge SOC;SOC зупинки заряду;%;1;no;RW;10;101;;pdf/ha/pylxpweb/db;yes;low
+holding;228;;Stop-charge voltage;Напруга зупинки заряду;V;0.1;no;RW;400;595;;pdf/ha/pylxpweb/db;yes;medium
+holding;229;;Offline timeout (cloud) / MidBox port bits;Тайм-аут офлайн / біти MidBox;;1;no;RW;;;;db;unknown;medium
+holding;230;0-3;Meter count;Кількість лічильників;;1;no;RW;0;15;;pdf/ha/db;yes;high
+holding;230;8;Meter measure type;Тип вимірювання лічильників;;1;no;RW;0;1;"0=meter1 AC, meter2 PV;1=reversed";pdf/ha/db;yes;high
+holding;230;9-10;Meter install phase;Фаза встановлення лічильника;;1;no;RW;0;3;"0=R;1=S;2=T";pdf/ha/db;yes;high
+holding;231;;Reset G100 lockout;Скидання блокування G100;;1;no;RW;0;1;;pdf/ha/db;no;medium
+holding;232;;Grid peak shaving power 2;Потужність зрізання піків 2;kW;0.1;no;RW;0;255;;pdf/ha/pylxpweb/db;likely;low
+holding;233;0;Quick charge start;Старт швидкого заряду;;1;no;RW;0;1;;pdf/ha/pylxpweb/db/manual;yes;low
+holding;233;1;Battery backup enable;Резервування батареї;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;low
+holding;233;2;Battery maintenance (30-day full charge);Обслуговування батареї (повний заряд раз на 30 днів);;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;medium
+holding;233;3;Working mode (7-day schedule set 1/2);Режим роботи (тижневий розклад 1/2);;1;no;RW;0;1;"0=work mode 1;1=work mode 2 (7-day schedule)";pdf/ha/pylxpweb/db;yes;low
+holding;233;4-7;Dry contact multiplex function;Призначення сухого контакту;;1;no;RW;0;4;"0=null;1=RSD;2=dark start;3=smart load;4=non-critical load";pdf/ha/pylxpweb/db;likely;medium
+holding;233;8-9;External CT position;Розташування зовнішнього CT;;1;no;RW;0;1;"0=grid-to-user;1=inverter grid port";pdf/ha/pylxpweb/db;likely;high
+holding;233;10;Over-frequency f-stop;Зупинка при підвищеній частоті (f-stop);;1;no;RW;0;1;;pdf/ha/pylxpweb/db;likely;high
+holding;233;12;Sporadic charge;Епізодичний заряд;;1;no;RW;0;1;;pdf/ha/pylxpweb/db;yes;low
+holding;234;;Quick charge time;Тривалість швидкого заряду;min;1;no;RW;;;;pdf/ha/pylxpweb/db;yes;low
+holding;235;0-7;Days since last full charge (read only);Днів від останнього повного заряду;;1;no;R;0;255;;pdf/ha/db;likely;
+holding;235;8-15;Calibration period setting;Період калібрування (дні);day;1;no;RW;0;255;;pdf/ha/db;likely;low
+holding;236;;Float charge threshold current;Струм переходу на підтримувальний заряд;C;0.01;no;RW;1;255;;pdf/ha/db;likely;medium
+holding;237;;Generator cool-down time;Час охолодження генератора;min;0.1;no;RW;1;255;;pdf/ha/db;likely;low
+holding;241;;Permit service;Дозвіл сервісного доступу;;1;no;RW;;;;pdf/ha/db;likely;high
+holding;242;;N-PE voltage threshold;Поріг напруги N-PE;V;0.1;no;RW;0;65535;;pdf/ha/db;likely;high
+holding;244;0-7;Bootloader version;Версія завантажувача;;1;no;R;0;255;;pdf/ha/db;likely;
+holding;244;8-15;Bootloader update flag;Прапорець оновлення завантажувача;;1;no;R;0;255;;pdf/ha/db;likely;
+holding;245;;Flash size;Розмір flash;;1;no;R;;;;pdf/ha/db;likely;
+holding;248-250;;WattNode CT amps 1-3;Номінал CT WattNode 1-3;A;1;no;RW;0;6000;;pdf/ha/db;likely;high
+holding;251;0-2;External CT direction R/S/T (three-phase);Напрям зовнішніх CT R/S/T;;1;no;RW;0;7;;pdf/ha/db;yes;medium
+holding;251;3-5;WattNode update frequency;Частота оновлення WattNode;;1;no;RW;0;7;"0=1s;1=5s;2=20s;3=60s;4=100ms;5=200ms;6=500ms";pdf/ha/db;likely;medium
+holding;251;6;Register-setting CT meter enable;Лічильник CT через регістри;;1;no;RW;0;1;;pdf/ha/db;yes;high
+holding;252;;NEC 120% busbar limit;Обмеження шини NEC 120%;A;1;no;RW;;;;pdf/ha/db;no;high
+holding;253;;Delta SOC (hysteresis);Гістерезис SOC;%;1;no;RW;5;80;;pdf/ha/db;likely;medium
+holding;253-254;;Delta grid params;Параметри мережі Delta;;1;no;RW;;;;pdf/ha/db;likely;high
+holding;254;;Delta voltage (hysteresis);Гістерезис напруги;V;0.1;no;RW;20;100;;pdf/ha/db;likely;medium
+holding;256-259;;Generator run time windows;Вікна роботи генератора;hh:mm;1;no;RW;;;;pdf/ha/db;likely;low
+holding;260;;Bus overvoltage alarm threshold;Поріг тривоги перенапруги шини;V;1;no;RW;550;595;;pdf/ha/db;likely;high
+holding;261;;Discharge recovery SOC threshold;Поріг SOC відновлення розряду;%;1;no;RW;5;;;pdf/ha/db;likely;medium
+holding;262-366;;Undocumented block (fan curve, forced discharge _1/_2, NPE relay);Недокументований блок;;1;no;RW;;;;db;unknown;high
+holding;500-723;;Weekly schedules (AC charge, forced charge, forced discharge, peak shaving);Тижневі розклади;;1;no;RW;;;;ha/pylxpweb;unknown;low

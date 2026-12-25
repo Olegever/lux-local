@@ -1,0 +1,27 @@
+# Linux, Raspberry Pi (64-bit) and NAS. Instructions: README.md in this folder.
+name: lux-local
+services:
+  lux-local:
+    image: lux-local:latest
+    build:
+      context: ../..
+      dockerfile: packaging/docker/Dockerfile
+    # The host's own network: the gateway sees the dongle, and port 48890 without encryption stays on 127.0.0.1.
+    # Do not replace it with "ports: 48890:48890": the whole home network would then count as this computer.
+    network_mode: host
+    environment:
+      TZ: ${TZ:-Europe/Kyiv}
+      LUXLOCAL_LAN: "1"            # https on port 48891 for the home network
+    volumes:
+      - data:/data                 # settings, history, passwords
+    restart: unless-stopped
+    stop_grace_period: 45s     # time to close the dongle link; a killed gateway can leave the dongle refusing everyone
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: "2"}
+volumes:
+  data:

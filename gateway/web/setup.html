@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1114" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/login.css">
+<link rel="stylesheet" href="/static/setup.css">
+<title>Підключення</title>
+</head>
+<body>
+<main>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="34" height="34"><p id="brand"></p></div>
+
+  <section aria-labelledby="t1">
+    <h1 id="t1">Підключення до інвертора</h1>
+    <p>Шлюз читає інвертор через його Wi-Fi-донгл у домашній мережі.</p>
+    <p id="away" hidden>Ці налаштування змінюються лише вдома або через Tailscale.</p>
+    <form id="form">
+      <label for="host">Адреса донгла</label>
+      <div class="row"><input id="host" type="text" placeholder="192.168.1.50" required maxlength="253" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button type="button" class="quiet" id="scan">Знайти</button></div>
+      <p id="scanMsg" role="status"></p>
+      <div id="found" class="found" hidden></div>
+      <label for="dongle">Серійний номер донгла</label>
+      <input id="dongle" type="text" required maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="hint">
+      <label for="inverter">Серійний номер інвертора</label>
+      <input id="inverter" type="text" required maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="hint">
+      <p id="hint">По 10 літер і цифр, зазвичай на наклейках самого донгла й інвертора.</p>
+      <p id="msg" role="alert"></p>
+      <button id="go">Перевірити й зберегти</button>
+      <button type="button" class="quiet" id="force" hidden>Зберегти без перевірки</button>
+    </form>
+    <p id="ok" class="good" role="status" hidden></p>
+    <p id="model" hidden>Для цієї моделі ще немає перевіреної карти регістрів. Шлюз зберігатиме дані, а панель покаже сирі регістри замість вгаданих цифр.</p>
+  </section>
+
+  <section aria-labelledby="t2">
+    <h2 id="t2">Доступ із домашньої мережі</h2>
+    <p>Телефон та інші пристрої вдома зможуть відкрити панель за паролем.</p>
+    <label class="chk"><input type="checkbox" id="lan"> Дозволити</label>
+    <div id="lanOn" hidden>
+      <p>Адреса для телефона:</p>
+      <ul id="urls"></ul>
+      <p>Під час першого відкриття браузер попередить, що не знає сертифіката. Його створив сам шлюз, тому оберіть «Додатково» і перейдіть на сайт. Сповіщення на телефон за цією адресою не працюють.</p>
+      <details><summary>Відбиток ключа</summary><code id="pin"></code></details>
+    </div>
+    <p id="lanMsg" role="alert"></p>
+  </section>
+
+  <a class="btn" id="open" href="/" hidden>Відкрити панель</a>
+  <p class="foot"><a href="/api/diagnostics" target="_blank" rel="noopener">Звіт про проблему</a></p>
+  <p id="lang"></p>
+</main>
+<script src="/lang.js"></script>
+<script src="/static/i18n.js"></script>
+<script src="/static/setup.js"></script>
+</body>
+</html>

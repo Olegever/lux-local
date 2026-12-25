@@ -1,0 +1,23 @@
+<!-- WinSW settings: runs the gateway as a Windows service. Stop = Ctrl+C, so the gateway closes the dongle link itself. -->
+<service>
+  <id>LuxLocal</id>
+  <name>LuxLocal</name>
+  <description>Local monitor for LuxPower inverters: reads the Wi-Fi dongle in the home network.</description>
+  <executable>%BASE%\python\python.exe</executable>
+  <arguments>-m luxlocal</arguments>
+  <workingdirectory>%BASE%\app</workingdirectory>
+  <env name="LUXLOCAL_HOME" value="%ProgramData%\LuxLocal" />
+  <env name="PYTHONUNBUFFERED" value="1" />
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <stoptimeout>45 sec</stoptimeout>
+  <stopparentprocessfirst>true</stopparentprocessfirst>
+  <onfailure action="restart" delay="10 sec" />
+  <onfailure action="restart" delay="60 sec" />
+  <resetfailure>1 hour</resetfailure>
+  <logpath>%ProgramData%\LuxLocal\service-log</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>1024</sizeThreshold>
+    <keepFiles>2</keepFiles>
+  </log>
+</service>

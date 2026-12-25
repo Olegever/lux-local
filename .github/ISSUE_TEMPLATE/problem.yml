@@ -1,0 +1,40 @@
+name: Проблема / Problem
+description: Щось не працює або незрозуміло / Something is broken or unclear
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Не викладайте серійні номери, `config.json`, папку `secrets` і весь журнал.
+        Do not post serial numbers, `config.json`, the `secrets` folder or the whole log.
+  - type: textarea
+    id: what
+    attributes:
+      label: Що сталося / What happened
+      description: Що ви робили, чого чекали, що побачили. What you did, what you expected, what you saw.
+    validations:
+      required: true
+  - type: input
+    id: inverter
+    attributes:
+      label: Інвертор / Inverter
+      placeholder: TriP2-LB-3P 15K
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Як встановлено / How it is installed
+      options:
+        - Windows (встановлювач / installer)
+        - Docker
+        - Із коду / From source
+        - Ще не вдалося встановити / Could not install it
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Звіт про проблему / Problem report
+      description: "Система → Прилад → Звіт про проблему (System → Device → Problem report). Прочитайте й вставте сюди. Read it, then paste it here."
+      render: text

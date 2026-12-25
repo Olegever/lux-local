@@ -1,0 +1,12 @@
+/* The setup page, on top of login.css. */
+main { width: min(calc(100% - 24px), 480px); }
+h2 { margin: 0 0 6px; font-size: 18px; line-height: 1.3; font-weight: 680; }
+section + section { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
+.row { display: flex; align-items: flex-start; gap: 8px; } .row input { flex: 1; min-width: 0; } .row button { flex: none; width: auto; padding: 0 16px; }
+#force { margin-top: 8px; }
+#scanMsg:empty, #lanMsg:empty { display: none; } #lanMsg { color: var(--bad); }
+.found { display: grid; gap: 8px; margin-bottom: 14px; }
+.good { margin: 14px 0; color: var(--text); font-weight: 600; }
+ul { margin: 0 0 14px; padding: 0; list-style: none; font-size: 17px; font-weight: 600; } li { overflow-wrap: anywhere; user-select: all; }
+code { display: block; margin-top: 6px; overflow-wrap: anywhere; } summary { min-height: 32px; color: var(--mut); cursor: pointer; }
+.btn { display: grid; place-items: center; min-height: 46px; margin-top: 24px; font-weight: 600; color: #fff; background: var(--btn); border-radius: 6px; text-decoration: none; }

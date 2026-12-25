@@ -1,0 +1,17 @@
+# secrets and live data: never in git
+secrets/
+data/
+config.json
+*.token
+*.db
+*.db-*
+*.log
+.env
+
+# built or downloaded
+.venv/
+__pycache__/
+
+# package builds
+/build/
+/dist/

@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1114" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/static/manifest.json">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<link rel="stylesheet" href="/static/app.css">
+<title>lux-local</title>
+</head>
+<body>
+<a class="skip" href="#main-start">До вмісту</a>
+<!-- phone: a bar on top; wide screen: the head and the foot of the side column. The name is filled in from manifest.json -->
+<header class="top">
+  <a class="brand" href="#now" aria-label="На головну"><img src="/static/icon.svg" alt="" width="34" height="34"><span><b id="topTitle">lux-local</b><small id="topSub"></small></span></a>
+  <div class="foot">
+    <span class="pill" id="fresh"><i></i>підключення…</span>
+    <button type="button" class="exit" id="exit" data-gi="logout">Вийти</button>
+  </div>
+</header>
+<!-- main sections: bottom bar on a phone, side column with every subsection on a wide screen (built in app.js from NAV) -->
+<nav class="tabs" id="tabs" aria-label="Розділи"></nav>
+
+<main id="main-start" tabindex="-1">
+  <div class="offbox" id="offline" role="alert" hidden>
+    <span data-gi="link"></span>
+    <h2 id="offTitle">Немає зв'язку</h2>
+    <p id="offSub"></p>
+    <button type="button" class="btn ghost" id="offPeek">Показати останні дані</button>
+  </div>
+  <div id="content">
+  <h1 class="page" id="title" hidden></h1>
+  <nav class="sub" id="sub" aria-label="Підрозділи" hidden></nav>
+
+  <!-- ЗАРАЗ: що відбувається цієї миті -->
+  <section class="view" id="v-now">
+    <div class="alerts" id="alerts"></div>
+    <div class="nask" id="nAsk" hidden></div>
+    <div class="duo">
+      <!-- схема: предмети, числа під ними, стрілки лише там, де йде енергія; дотик до предмета відкриває подробиці -->
+      <section class="sec" id="flowBox" aria-labelledby="finding">
+        <div class="sec-h"><h1 id="finding" aria-live="polite">—</h1><time class="muted" id="flowT"></time></div>
+        <button type="button" class="home-l" id="homeSum" aria-haspopup="dialog">—</button>
+        <p class="sub-l" id="findingSub"></p>
+        <div id="flow"></div>
+      </section>
+      <section class="sec td" aria-labelledby="dayH">
+        <div class="sec-h"><h2 id="dayH">Сьогодні</h2><span class="muted">кВт·год</span></div>
+        <a href="#energy" title="Енергія за тиждень"><dl id="today"></dl></a>
+        <a class="day-l" id="netDay" href="#outages" title="Відключення за тиждень"><b>…</b></a>
+      </section>
+      <!-- прогноз сонця: лише коли в «Керуванні» вибрано прогноз погоди й указано місце -->
+      <section class="sec fc" id="sunNext" aria-labelledby="fcH" hidden></section>
+      <!-- фази: ця мить і доба; тиждень — в «Історія → Відключення» -->
+      <article class="sec" id="gridBox" tabindex="-1" aria-labelledby="netH">
+        <div class="sec-h"><h2 id="netH">Фази мережі</h2><div class="seg sm" id="netMode" role="group" aria-label="Що показує графік"></div></div>
+        <div id="netTable"><div class="skel" style="height:116px"></div></div>
+        <div class="plot" id="netChart"><div class="skel" style="height:190px"></div></div>
+      </article>
+      <article class="sec" id="pwBox">
+        <div class="sec-h"><h2>Потужність</h2><div class="seg sm" id="pwRange"></div></div>
+        <div class="plot" id="pwChart"><div class="skel" style="height:290px"></div></div>
+      </article>
+    </div>
+  </section>
+
+  <!-- БАТАРЕЯ -->
+  <section class="view" id="v-battery" hidden>
+    <div class="two">
+      <article class="sec">
+        <div class="b-top">
+          <span class="b-pic" id="bPic"></span>
+          <div class="runway" id="bRunway"></div>
+        </div>
+        <div id="modules"></div>
+      </article>
+      <div class="stack">
+        <article class="sec">
+          <div class="sec-h"><h2>Заряд</h2><div class="seg sm" id="bRange"></div></div>
+          <div class="plot" id="bSoc"><div class="skel" style="height:210px"></div></div>
+        </article>
+        <article class="sec">
+          <div class="sec-h"><h2>Межі</h2></div>
+          <dl class="kv" id="bLimits"></dl>
+        </article>
+      </div>
+    </div>
+    <div class="three">
+      <article class="sec"><div class="sec-h"><h2>Напруга і струм</h2><span class="muted">24 год</span></div><div class="plot" id="bVA"><div class="skel" style="height:300px"></div></div></article>
+      <article class="sec"><div class="sec-h"><h2>Комірки</h2><span class="muted">24 год</span></div><div class="plot" id="bCells"><div class="skel" style="height:280px"></div></div></article>
+      <article class="sec"><div class="sec-h"><h2>Температура</h2><span class="muted">24 год</span></div><div class="plot" id="bTemp"><div class="skel" style="height:280px"></div></div></article>
+    </div>
+  </section>
+
+  <!-- ІСТОРІЯ: графіки -->
+  <section class="view" id="v-charts" hidden>
+    <div class="cbar">
+      <div class="seg" id="ranges"></div>
+      <div class="picks" id="presets"></div>
+    </div>
+    <article class="sec">
+    <div id="stage">
+      <div class="zoom" id="zoom">
+        <b id="zTitle"></b>
+        <button type="button" data-z="back" aria-label="Раніше"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
+        <button type="button" data-z="out" aria-label="Зменшити масштаб"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+        <button type="button" data-z="in" aria-label="Збільшити масштаб"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
+        <button type="button" data-z="fwd" aria-label="Пізніше"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button>
+        <button type="button" data-z="full" id="zFull" aria-label="На весь екран" data-gi="fullscreen"></button>
+      </div>
+      <div id="chartBox"></div>
+    </div>
+    <p class="hint">Торкніться графіка або наведіть мишу, щоб побачити значення. Світла смуга — мінімум і максимум за інтервал, риски внизу — події.</p>
+    </article>
+    <article class="sec">
+    <div class="sec-h"><h2>Підсумок за цей час</h2></div>
+    <div class="cstats" id="cstats"></div>
+    <details class="disc" id="chTable"><summary><span>Показати таблицею</span></summary><div class="tbl" id="chTableBody"></div></details>
+    </article>
+  </section>
+
+  <!-- ІСТОРІЯ: енергія -->
+  <section class="view" id="v-energy" hidden>
+    <div class="two">
+      <article class="sec">
+        <div class="sec-h"><h2>Енергія по днях</h2><span class="muted">кВт·год</span></div>
+        <div class="plot" id="week"><div class="skel" style="height:220px"></div></div>
+        <p class="hint">Торкніться дня, щоб побачити його баланс.</p>
+      </article>
+      <article class="sec">
+        <div class="sec-h"><h2 id="balTitle">Баланс за сьогодні</h2><span class="muted" id="balSum">кВт·год</span></div>
+        <div class="plot" id="bal"><div class="skel" style="height:240px"></div></div>
+        <p class="hint">Ліворуч — звідки прийшла енергія, праворуч — куди пішла. Втрати — різниця між ними.</p>
+      </article>
+    </div>
+    <div class="two">
+      <article class="sec"><div class="sec-h"><h2>Разом за 7 днів</h2><span class="muted">кВт·год</span></div><dl class="tot7" id="tot7"><div class="skel" style="height:200px"></div></dl></article>
+      <div class="stack">
+        <article class="sec"><div class="sec-h"><h2>Таблиця по днях</h2><span class="muted">кВт·год</span></div><div class="mx-wrap" id="wkTable"></div></article>
+        <article class="sec"><div class="sec-h"><h2>За весь час</h2><span class="muted">лічильники інвертора</span></div><dl class="kv" id="totals"></dl></article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ІСТОРІЯ: мережа — відключення за тиждень і повна таблиця фаз -->
+  <section class="view" id="v-outages" hidden>
+    <article class="sec">
+      <div class="sec-h"><h2>Відключення й перемикання за тиждень</h2><span class="muted warn-t" id="outNow"></span></div>
+      <dl class="strip" id="outStats"><div class="skel" style="height:64px"></div></dl>
+      <div class="tl" id="outTl"></div>
+      <div class="legend tl-lg"><span><i style="background:var(--bad)"></i>мережі немає</span><span><i style="background:var(--eps)"></i>на резерві</span><span><i class="lo"></i>низька напруга</span></div>
+    </article>
+    <article class="sec">
+      <div class="sec-h"><h2>Фази зараз, докладно</h2><span class="muted" id="plSum"></span></div>
+      <div class="gridwide">
+        <div id="pls"></div>
+        <details class="disc" open>
+          <summary><span>Що означають ці числа</span></summary>
+          <p><b>Потужність</b> — усе, що несе фаза: дім разом із зарядом батареї. <b>EPS</b> — споживачі на резервному виході, вони працюють і без мережі. <b>GRID</b> — споживачі з боку мережі, без неї вимкнуться.</p>
+          <p><b>Струм на вводі</b> розраховано з активної потужності й напруги, справжній може бути трохи більшим. Риска на смужці — 90 % номіналу автомата; номінал вказується в <a href="#settings">налаштуваннях</a>.</p>
+          <p><b>Напруга</b>: зелене на шкалі — норма 207–253 В, крапка — зараз, риска — межа, від якої інвертор підключається до мережі (<span id="limLow">—</span>). Найнижча за добу (дотик до мережі на схемі) не враховує самих моментів, коли мережа зникала чи поверталася.</p>
+        </details>
+      </div>
+    </article>
+  </section>
+
+  <!-- ІСТОРІЯ: події -->
+  <section class="view" id="v-events" hidden>
+    <div class="ev-grid">
+      <aside class="ev-sum sec" id="evSum"></aside>
+      <div class="ev-main sec">
+        <div class="chips" id="evFilters"></div>
+        <div id="evList"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ІСТОРІЯ: аварії й довідник кодів -->
+  <section class="view" id="v-alarms" hidden>
+    <div class="two">
+      <div class="stack" id="evErrors"><div class="skel" style="height:180px"></div></div>
+      <article class="sec">
+        <div class="sec-h"><h2>Довідник кодів</h2></div>
+        <input class="search" id="codeSearch" type="search" aria-label="Пошук коду" name="q-code" autocomplete="off" spellcheck="false" placeholder="Код або слово: W017, батарея…">
+        <div id="refList"></div>
+      </article>
+    </div>
+  </section>
+
+  <!-- СИСТЕМА: прилад і зв'язок -->
+  <section class="view" id="v-device" hidden>
+    <div class="two">
+      <article class="sec"><div class="sec-h"><h2>Інвертор</h2></div><dl class="kv" id="devInv"></dl></article>
+      <article class="sec"><div class="sec-h"><h2>Зв'язок</h2></div><dl class="kv" id="devLink"></dl></article>
+    </div>
+    <article class="sec"><div class="sec-h"><h2>Мова</h2><div class="seg sm" id="devLang" role="group" aria-label="Мова"></div></div><p class="hint">Для цього браузера й сповіщень на ньому.</p></article>
+    <article class="sec"><div class="sec-h"><h2>Звіт про проблему</h2></div>
+      <p class="hint">Текстовий файл для розробників: версія, модель інвертора, стан зв'язку й останні помилки. Серійних номерів, адрес, паролів і місця в ньому немає. Прочитайте його, перш ніж надсилати.</p>
+      <div class="nbtn"><a class="btn ghost" href="/api/diagnostics" target="_blank" rel="noopener">Переглянути</a><a class="btn ghost" href="/api/diagnostics?download=1" download>Завантажити</a></div>
+    </article>
+    <article class="sec" id="devAccessBox" hidden><div class="sec-h"><h2>Доступ</h2></div><div id="devAccess"></div></article>
+    <article class="sec"><div class="sec-h"><h2>Журнал зв'язку з донглом</h2><span class="muted">7 днів</span></div><div id="linkLog" class="log" tabindex="0" role="region" aria-label="Журнал зв'язку"></div></article>
+  </section>
+
+  <!-- СИСТЕМА: сповіщення -->
+  <section class="view" id="v-notify" hidden>
+    <div class="two">
+      <article class="sec"><div class="sec-h"><h2>Цей пристрій</h2></div><div id="nPhone"></div></article>
+      <article class="sec"><div class="sec-h"><h2>Про що сповіщати</h2></div><div id="nRules"></div></article>
+    </div>
+  </section>
+
+  <!-- СИСТЕМА: зміна налаштувань інвертора й автоматика заряду -->
+  <section class="view" id="v-control" hidden>
+    <article class="sec" id="cState"><div class="skel" style="height:60px"></div></article>
+    <p class="nmsg cmsg" id="cMsg" role="status"></p>
+    <div class="two">
+      <article class="sec" id="cLimiter"></article>
+      <article class="sec" id="cNight"></article>
+    </div>
+    <div class="fgroups" id="cGroups"></div>
+    <div class="cbarw" id="cSave" hidden></div>
+    <article class="sec"><div class="sec-h"><h2>Останні зміни</h2></div><div id="cJournal"></div></article>
+  </section>
+
+  <!-- СИСТЕМА: налаштування інвертора (лише перегляд) -->
+  <section class="view" id="v-settings" hidden>
+    <article class="sec">
+      <div class="sec-h"><h2>Автомат на вводі</h2><span class="muted" id="nBrk"></span></div>
+      <div id="nCur"></div>
+    </article>
+    <p class="hint" id="setNote">Лише перегляд.</p>
+    <article class="sec"><div class="sec-h"><h2>Головне</h2></div><dl class="strip six" id="setTop"></dl></article>
+    <div class="cbar">
+      <input class="search" id="setSearch" type="search" aria-label="Пошук налаштування" name="q-set" autocomplete="off" spellcheck="false" placeholder="Пошук: заряд, SOC, EPS…">
+      <div class="chips" id="setGroups"></div>
+    </div>
+    <div class="fgroups" id="setList"></div>
+  </section>
+
+  <!-- СИСТЕМА: усі дані з регістрів -->
+  <section class="view" id="v-all" hidden>
+    <div class="cbar">
+      <input class="search" id="search" type="search" aria-label="Пошук параметра" name="q-all" autocomplete="off" spellcheck="false" placeholder="Назва або адреса: напруга, I170…">
+      <div class="chips" id="allFilters"></div>
+    </div>
+    <div class="chips" id="allGroups"></div>
+    <div class="fgroups" id="allList"></div>
+  </section>
+  </div>
+</main>
+
+<dialog class="sheet" id="sheet" aria-labelledby="shT"></dialog>
+<dialog class="sheet" id="ask" aria-labelledby="askT"></dialog>
+<div class="tip" id="tip" hidden></div>
+<script src="/lang.js"></script>
+<script src="/static/i18n.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+# Register names in the map look like API keys to gitleaks ("key": "h21_b0_eps_enable"). Only such lines are allowed.
+# The exception belongs to the rule: the version that gitleaks-action brings ignores a general [[allowlists]] without a word.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "register names in the generated register map"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^gateway/luxlocal/maps/trip2\.json$''']
+regexes = ['''"key": "[ih]?[a-z0-9]+(_[a-z0-9]+)+"''']

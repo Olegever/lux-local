@@ -1,0 +1,575 @@
+"""Charging from the grid that looks after itself: less power when the voltage sags, and a night charge that leaves room for the sun.
+
+Both parts have three modes: "off", "advise" (only writes to the journal what it would do) and "auto". Every write goes through
+control.write_register, so the owner's config decides whether "auto" is possible at all. Two registers are ever touched:
+H66 (AC charge power) by the limiter and H67 (AC charge stop SOC) by the night plan. The window, the switch and the way the charge
+starts stay as the owner set them.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+from datetime import datetime, timedelta, timezone
+
+from . import control, solar
+from .current import phase_amps
+from .events import OFF_GRID_MODES
+from .editable import MAX_KW
+
+log = logging.getLogger("luxlocal.automation")
+
+POWER, STOP_SOC = 66, 67
+MODES = ("off", "advise", "auto")
+DEFAULTS = {
+    "limiter": {"mode": "off", "low_v": 205, "ok_v": 215, "min_kw": 1.0, "max_kw": 5.0, "step_kw": 1.0},
+    "night": {"mode": "off", "min_soc": 60, "max_soc": 100, "sun": "history", "battery_kwh": None,
+              "kwp": None, "tilt": None, "lat": None, "lon": None},
+}
+# name -> (lowest, highest, whole numbers only, may be empty)
+RANGES = {
+    "limiter": {"low_v": (180, 225, False, False), "ok_v": (185, 240, False, False), "min_kw": (0.5, MAX_KW, False, False),
+                "max_kw": (0.5, MAX_KW, False, False), "step_kw": (0.5, 5, False, False)},
+    "night": {"min_soc": (20, 100, True, False), "max_soc": (20, 100, True, False), "battery_kwh": (1, 200, False, True),
+              "kwp": (0.1, 100, False, True), "tilt": (0, 90, False, True), "lat": (-66, 66, False, True), "lon": (-180, 180, False, True)},
+}
+SUN = ("none", "history", "forecast")
+
+
+def check_settings(old: dict, new: dict) -> dict:
+    """Settings with the changes applied. ValueError with a text for the page."""
+    out = {p: dict(old[p]) for p in DEFAULTS}
+    for part, changes in new.items():
+        if part not in DEFAULTS or not isinstance(changes, dict):
+            raise ValueError(f"невідомий розділ {part}")
+        for k, x in changes.items():
+            if k == "mode":
+                ok = x in MODES
+            elif k == "sun" and part == "night":
+                ok = x in SUN
+            elif k in RANGES[part]:
+                lo, hi, whole, empty = RANGES[part][k]
+                ok = (x is None and empty) or (type(x) in (int, float) and math.isfinite(x) and lo <= x <= hi and not (whole and x != int(x)))
+                if not ok:
+                    raise ValueError(f"{NAMES[k]}: від {lo:g} до {hi:g}".replace(".", ","))
+            else:
+                ok = False
+            if not ok:
+                raise ValueError(f"неприпустиме значення {k}")
+            out[part][k] = x
+    lim, n = out["limiter"], out["night"]
+    if lim["ok_v"] < lim["low_v"] + 5:
+        raise ValueError("Напруга, від якої потужність повертається, має бути хоча б на 5 В вищою за нижню")
+    if lim["min_kw"] > lim["max_kw"]:
+        raise ValueError("Найменша потужність більша за звичайну")
+    if n["min_soc"] > n["max_soc"]:
+        raise ValueError("Найменший заряд більший за найбільший")
+    if n["mode"] != "off" and n["sun"] == "forecast" and None in (n["lat"], n["lon"]):
+        raise ValueError("Для прогнозу погоди вкажіть місце: широту й довготу")
+    return out
+
+
+NAMES = {"low_v": "Зменшувати нижче", "ok_v": "Повертати від", "min_kw": "Найменша потужність", "max_kw": "Звичайна потужність", "step_kw": "Крок",
+         "min_soc": "Заряджати щонайменше до", "max_soc": "Заряджати щонайбільше до", "battery_kwh": "Ємність батареї",
+         "kwp": "Потужність панелей", "tilt": "Нахил панелей", "lat": "Широта", "lon": "Довгота"}
+
+
+def num(x: float) -> str:
+    return f"{x:.1f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+# ---- charge power by grid voltage -------------------------------------------------
+class Limiter:
+    """Decides, does not write. Fed with every fast reading (5 s); says what the AC charge power should become."""
+
+    SMOOTH_S = 15.0        # a motor starting is not a weak grid
+    LOW_S = 30.0           # low for this long: less power
+    SETTLE_S = 60.0        # time for the grid to show what the last step has given
+    GOOD_S = 600.0         # good for this long: one step back up
+    DEEP_V = 10.0          # this far below the limit: straight to the minimum
+    HOLD_S = 3600.0        # after a step up that failed, the power that failed is not tried again for this long
+    GAP_S = 60.0           # readings stopped for longer: start over
+
+    def __init__(self):
+        self.volts: dict[str, float] = {}
+        self.t = self.low_since = self.good_since = None
+        self.changed = self.raised = -1e9
+        self.ceiling, self.ceiling_until = None, 0.0
+        self.why = ""
+
+    def _restart(self):
+        self.volts, self.low_since, self.good_since = {}, None, None
+
+    def update(self, t: float, v: dict, power: float, cfg: dict, breaker: float | None) -> float | None:
+        """New power in kW, or None to leave it. Call done(t, old, new) once it is really changed."""
+        if self.t is not None and not 0 <= t - self.t <= self.GAP_S:
+            self._restart()
+        dt, self.t = (t - self.t if self.t is not None else 0), t
+        now = {p: v.get("grid_v_" + p) for p in "rst"}
+        if any(not isinstance(x, (int, float)) or x < 50 for x in now.values()) or v.get("mode") in OFF_GRID_MODES:
+            self._restart()                       # no grid or no phase: it does not charge now
+            return None
+        k = 1 - math.exp(-max(dt, 0) / self.SMOOTH_S)
+        self.volts = {p: self.volts.get(p, x) + k * (x - self.volts.get(p, x)) for p, x in now.items()}
+        phase = min(self.volts, key=self.volts.get)
+        worst = self.volts[phase]
+        amps = {p: a for p, a in phase_amps(v).items() if a is not None}
+        load = max(amps.values(), default=0) / breaker if breaker else 0
+        low, good = worst < cfg["low_v"] or load >= 0.9, worst >= cfg["ok_v"] and load < 0.75
+        self.low_since = (self.low_since or t) if low else None
+        self.good_since = (self.good_since or t) if good else None
+        if worst < cfg["low_v"]:
+            self.why = f"фаза {phase.upper()}: {worst:.0f} В"
+        elif low:
+            top = max(amps, key=amps.get)
+            self.why = f"фаза {top.upper()}: {amps[top]:.0f} А з {breaker:.0f} А автомата"
+        charging = sum(v.get("rect_w_" + p) or 0 for p in "rst") > 200
+
+        if power > cfg["max_kw"]:                 # the owner's own upper limit does not wait for anything
+            self.why = "більше за звичайну потужність"
+            return cfg["max_kw"]
+        if low and charging and power > cfg["min_kw"] and t - self.low_since >= self.LOW_S and t - self.changed >= self.SETTLE_S:
+            if worst < cfg["low_v"] - self.DEEP_V:
+                return cfg["min_kw"]
+            return max(cfg["min_kw"], round(power - cfg["step_kw"], 1))
+        if good and power < cfg["max_kw"] and t - self.good_since >= self.GOOD_S and t - self.changed >= self.GOOD_S:
+            self.why = f"напруга добра, найнижча {worst:.0f} В"
+            up = cfg["max_kw"] if not charging else min(cfg["max_kw"], round(power + cfg["step_kw"], 1))
+            if charging and t < self.ceiling_until and up >= self.ceiling:
+                return None
+            return up
+        return None
+
+    def done(self, t: float, old: float, new: float):
+        if new > old:
+            self.raised = t
+        elif t - self.raised < 1.5 * self.GOOD_S:           # the last step up was too much for this grid
+            self.ceiling, self.ceiling_until = old, t + self.HOLD_S
+        self.changed, self.low_since = t, None
+
+
+# ---- the night charge -------------------------------------------------------------
+LEAD = timedelta(minutes=30)
+
+
+def window(start: str | None, end: str | None, now: datetime) -> tuple[datetime, datetime] | None:
+    """The charging window that is open now or opens next."""
+    if not start or not end or start == end:
+        return None
+    try:
+        (h0, m0), (h1, m1) = (map(int, x.split(":")) for x in (start, end))
+        for back in (1, 0, -1):
+            a = (now - timedelta(days=back)).replace(hour=h0, minute=m0, second=0, microsecond=0)
+            b = a.replace(hour=h1, minute=m1)
+            b += timedelta(days=1) if b <= a else timedelta(0)
+            if now < b:
+                return a, b
+    except ValueError:                            # the register holds something that is not a time
+        return None
+    return None
+
+
+async def collect_hours(gw, days: int = solar.LEARN_DAYS + 1):
+    """Brings the table of hourly means up to date from the raw frames, one hour at a time so that the gateway is never held up."""
+    m = gw.map.by_key
+    if any(k not in m for k in ("pv1_w", "load_w", "soc")):
+        return                                    # a model without a checked map
+    now = int(gw.store.clock.last or gw.store.clock.now())
+    newest = now // solar.HOUR * solar.HOUR - solar.HOUR
+    first = gw.store.first_frame("input", gw.cfg.input_blocks[0][0])
+    if first is None:
+        return
+    oldest = max(newest - days * solar.DAY, int(first) // solar.HOUR * solar.HOUR - solar.HOUR)
+    known = gw.store.hours(oldest)
+    for t in range(newest, oldest, -solar.HOUR):
+        if t in known or gw.stopping:
+            continue
+        gw.store.put_hour(t, await asyncio.to_thread(read_hour, gw.store.path, gw.cfg.input_blocks, m, t))
+        await asyncio.sleep(0.05)
+
+
+def read_hour(path, blocks, m, t: int) -> dict | None:
+    """Means of the hour from t in W, the highest state of charge in %. None when more than a quarter of the hour is missing."""
+    from .store import Store
+    st = Store(path, readonly=True)
+    try:
+        def mean(keys) -> tuple[list[float], int]:
+            fields = [m[k] for k in keys if k in m]
+            minutes: dict[int, list[float]] = {}
+            for start, count in blocks:
+                part = [f for f in fields if start <= f.addr < start + count]
+                if not part:
+                    continue
+                seen = set()
+                for ft, words in st.frames("input", start, t, t + solar.HOUR - 0.001):
+                    minute = int(ft - t) // 60
+                    if minute in seen:            # one reading a minute is enough for a mean of an hour
+                        continue
+                    seen.add(minute)
+                    image = dict(enumerate(words, start))
+                    minutes.setdefault(minute, []).append([f.decode(image) or 0 for f in part])
+            whole = max((len(x) for x in minutes.values()), default=0)
+            full = [[sum(b) for b in x] for x in minutes.values() if len(x) == whole]
+            return [sum(x) for x in full], len(full)
+        out = {}
+        for name, keys in HOUR_KEYS.items():
+            got, n = mean(keys)
+            if n < 45:
+                return None
+            out[name] = max(0, round(max(got) if name == "soc" else sum(got) / n))
+        return out
+    finally:
+        st.db.close()
+
+
+HOUR_KEYS = {"pv": ("pv1_w", "pv2_w", "pv3_w"), "chg": ("bat_charge_w",), "dis": ("bat_discharge_w",), "soc": ("soc",),
+             "export": ("export_w_r", "export_w_s", "export_w_t"), "load": ("load_w",)}
+
+
+class Automation:
+    MAX_WRITES = 60        # a day, both parts together; settings live in the inverter's flash memory, which wears out
+    MAX_RAISES = 25
+    ADVICE_S = 1800.0
+    RETRY_S = 240.0        # between attempts to get the weather, inside the half hour before the window
+
+    def __init__(self, gw):
+        self.gw = gw
+        saved = gw.store.meta_get("automation") or {}
+        try:
+            self.cfg = check_settings(DEFAULTS, {p: {k: x for k, x in (saved.get(p) or {}).items() if k in DEFAULTS[p]} for p in DEFAULTS})
+        except (ValueError, AttributeError):
+            log.warning("saved automation settings are not valid: automation is off")
+            self.cfg = check_settings(DEFAULTS, {})
+        # wrote: the power word we set last (someone else's change is noticed by it); day/writes/raises: today's count; plan: last night plan
+        self.st = {"wrote": None, "day": "", "writes": 0, "raises": 0, "plan": None, **(gw.store.meta_get("automation_state") or {})}
+        self.limiter = Limiter()
+        self.retry_at = self.advised = -1e9
+        self.refused = 0
+        self._sun: tuple[str, asyncio.Task] | None = None
+        self._weather: tuple[float, tuple, dict] | None = None
+        self._asking = asyncio.Lock()
+        self._hours: asyncio.Task | None = None
+        self._hours_at = -1e9
+        self._seen: tuple[float, dict] | None = None        # the last look ahead for the page
+
+    # ---- settings ------------------------------------------------------------
+    def update_settings(self, new: dict):
+        cfg = check_settings(self.cfg, new)
+        lim = cfg["limiter"]
+        if lim["mode"] != "off" and lim["low_v"] < self.gw.limits()["low"] + 3:
+            raise ValueError(f"Інвертор сам від'єднується від мережі нижче {num(self.gw.limits()['low'])} В. Нижня напруга має бути хоча б на 3 В вищою")
+        for part, addr in (("limiter", POWER), ("night", STOP_SOC)):
+            if cfg[part]["mode"] == "auto" and self.cfg[part]["mode"] != "auto":
+                why = control.blocked_on(self.gw, addr)
+                if why:
+                    raise ValueError(f"Автоматично не можна: {why}")
+        t = self.gw.store.clock.now()
+        for part, name in (("limiter", "Обмеження заряду за напругою"), ("night", "Нічний заряд")):
+            if cfg[part]["mode"] != self.cfg[part]["mode"]:
+                self._event(t, "mode_" + part, f"{name}: {MODE_UK[cfg[part]['mode']]}")
+        if cfg["limiter"] != self.cfg["limiter"]:
+            self.limiter, self.st["wrote"] = Limiter(), None
+        if cfg["night"] != self.cfg["night"]:
+            self.st["plan"] = self._sun = self._seen = None
+        self.cfg = cfg
+        self.gw.store.meta_set("automation", cfg)
+        self._save()
+
+    def _save(self):
+        self.gw.store.meta_set("automation_state", self.st)
+
+    def mode(self, part: str) -> str:
+        """What it really does: "auto" falls back to advice when the config no longer permits writing."""
+        m = self.cfg[part]["mode"]
+        addr = POWER if part == "limiter" else STOP_SOC
+        return "advise" if m == "auto" and control.blocked_on(self.gw, addr) else m
+
+    def public(self) -> dict:
+        st, v = self.gw.map.decode("holding", self.gw.words["holding"]), self.limiter.volts
+        win = window(st.get("h68_ac_charge_window_1_start"), st.get("h69_ac_charge_window_1_end"), self.inverter_now())
+        return {"settings": self.cfg, "power_kw": st.get("ac_chg_power_kw"), "stop_soc": st.get("ac_chg_stop_soc"),
+                "volts": round(min(v.values()), 1) if v else None, "writes_today": self.st["writes"] if self.st["day"] == self._day() else 0,
+                "limiter_mode": self.mode("limiter"), "night_mode": self.mode("night"), "plan": self.st["plan"],
+                "window": [x.strftime("%H:%M") for x in win] if win else None, "charge_on": st.get("h21_b7_ac_charge_enable"),
+                "by_time": st.get("h120_b1_ac_charge_type") == 1, "battery_kwh": self._battery_kwh()}
+
+    # ---- helpers ---------------------------------------------------------------
+    def _event(self, t, code, text, data=None):
+        self.gw._event(t, "auto", code, text, data)
+
+    def inverter_now(self) -> datetime:
+        """The inverter's own clock: its windows follow it, and a container may run in another time zone."""
+        t = self.gw.store.clock.last or self.gw.store.clock.now()
+        w, seen = self.gw.words["holding"], self.gw.word_time["holding"].get(13)
+        if seen is not None and all(a in w for a in (12, 13, 14)):
+            try:
+                clock = datetime(2000 + (w[12] & 0xFF), w[12] >> 8, w[13] & 0xFF, w[13] >> 8, w[14] & 0xFF, w[14] >> 8)
+                clock += timedelta(seconds=t - seen)
+                if abs((clock - datetime.fromtimestamp(t)).total_seconds()) < 15 * 3600:       # else it was never set
+                    return clock
+            except (ValueError, OverflowError):
+                pass
+        return datetime.fromtimestamp(t)
+
+    def _day(self) -> str:
+        return self.inverter_now().strftime("%Y-%m-%d")
+
+    def _battery_kwh(self) -> float | None:
+        if self.cfg["night"]["battery_kwh"]:
+            return self.cfg["night"]["battery_kwh"]
+        v = self.gw.map.decode("input", self.gw.words["input"])
+        kwh = (v.get("bat_capacity_ah") or 0) * (v.get("bat_v") or 0) / 1000
+        return round(kwh, 1) if kwh >= 1 else None
+
+    async def _write(self, t: float, addr: int, word: int, reason: str, up: bool = False) -> bool:
+        """One write, at most. An unconfirmed one switches this part back to advice: a person has to look first."""
+        if t < self.retry_at:
+            return False
+        day = self._day()
+        if self.st["day"] != day:
+            self.st.update(day=day, writes=0, raises=0)
+        if self.st["writes"] >= self.MAX_WRITES or (up and self.st["raises"] >= self.MAX_RAISES):
+            return False
+        cur = self.gw.words["holding"].get(addr)
+        try:
+            await control.write_register(self.gw, addr, word, cur, reason=reason, source="auto")
+        except control.WriteRefused as e:
+            self.retry_at, self.refused = t + 60, self.refused + 1
+            log.info("automatic write refused: %s", e)
+            if self.refused == 5:
+                self._event(t, "refused", f"Автоматика не може змінити H{addr}: {e}")
+            return False
+        except control.WriteFailed:
+            self._count(up)
+            part = "limiter" if addr == POWER else "night"
+            self.cfg[part]["mode"] = "advise"
+            self.gw.store.meta_set("automation", self.cfg)
+            self._event(t, "stopped", "Автоматику заряду зупинено: інвертор не підтвердив зміну. Перевірте налаштування, далі лише поради", {"urgent": True})
+            return False
+        self.refused = 0
+        self._count(up)
+        return True
+
+    def _count(self, up: bool):
+        self.st["writes"] += 1
+        self.st["raises"] += up
+        self._save()
+
+    # ---- called by the gateway after every fast reading ---------------------------
+    async def tick(self, t: float):
+        try:
+            v = self.gw.map.decode("input", self.gw.words["input"])
+            if t - self._hours_at >= 600 and (self._hours is None or self._hours.done()):
+                self._hours_at, self._hours = t, asyncio.create_task(self._collect())
+            if self.cfg["limiter"]["mode"] != "off":
+                await self._limit(t, v)
+            if self.cfg["night"]["mode"] != "off":
+                await self._night(t)
+        except asyncio.CancelledError:
+            raise
+        except Exception:                          # reading must go on whatever happens here
+            log.exception("automation")
+
+    async def _limit(self, t: float, v: dict):
+        word = self.gw.words["holding"].get(POWER)
+        if word is None or POWER not in self.gw.word_time["holding"]:      # only what was read since the start counts
+            return
+        auto = self.mode("limiter") == "auto"
+        if auto and self.st["wrote"] not in (None, word):
+            self.cfg["limiter"]["mode"] = "advise"
+            self.gw.store.meta_set("automation", self.cfg)
+            self.st["wrote"] = None
+            self._save()
+            self._event(t, "manual", f"Потужність заряду змінили без автоматики ({num(word / 10)} кВт), тому вона не втручається. Далі лише поради")
+            auto = False
+        now = word / 10
+        want = self.limiter.update(t, v, now, self.cfg["limiter"], self.gw.notifier.breaker_a if self.gw.notifier else None)
+        if want is None or round(want * 10) == word:
+            return
+        if not auto:
+            # advice changes nothing on the grid, so only the first step of an episode makes sense
+            if want < now and t - self.advised > self.ADVICE_S:
+                self.advised = t
+                self._event(t, "advice_power", f"Порада: зменшити заряд від мережі з {num(now)} до {num(want)} кВт ({self.limiter.why})")
+            return
+        if await self._write(t, POWER, round(want * 10), self.limiter.why, up=want > now):
+            self.st["wrote"] = round(want * 10)
+            self._save()
+            self.limiter.done(t, now, want)
+
+    async def _night(self, t: float):
+        cfg, words, now = self.cfg["night"], self.gw.words["holding"], self.inverter_now()
+        if any(a not in self.gw.word_time["holding"] for a in (STOP_SOC, 68, 69)):
+            return
+        st = self.gw.map.decode("holding", {a: words[a] for a in (68, 69)})
+        win = window(st.get("h68_ac_charge_window_1_start"), st.get("h69_ac_charge_window_1_end"), now)
+        if win is None or now < win[0] - LEAD:
+            return
+        key = win[0].strftime("%Y-%m-%d %H:%M")
+        plan = self.st["plan"]
+        if not plan or plan["key"] != key:
+            if self._sun is None or self._sun[0] != key:
+                self._sun = key, asyncio.create_task(self.look_ahead(dict(cfg), t, now, win))
+            if not self._sun[1].done():
+                return                             # the forecast may take seconds; reading the inverter does not wait for it
+            plan = self.st["plan"] = {"key": key, **(p := self._sun[1].result()), "about": self.about(p), "done": self.mode("night") != "auto"}
+            self._save()
+            if plan["done"]:
+                self._event(t, "advice_night", f"Порада на ніч: заряджати від мережі до {plan['target']} % ({plan['about']})", {"target": plan["target"]})
+        if plan["done"] or self.mode("night") != "auto":
+            return
+        if words[STOP_SOC] == plan["target"] or await self._write(t, STOP_SOC, plan["target"], "план на ніч"):
+            plan["done"] = True
+            self._save()
+
+    async def _collect(self):
+        try:
+            await collect_hours(self.gw)
+            await self._promise()
+        except Exception as e:                    # also a database that is just being closed
+            log.warning("hourly means: %s: %s", type(e).__name__, e)
+
+    async def _promise(self):
+        """Once an evening writes down what is forecast for tomorrow, so that it can be compared honestly later, also with other services."""
+        now = self.inverter_now()
+        day = (now + timedelta(days=1)).strftime("%Y-%m-%d")
+        if self.cfg["night"]["sun"] != "forecast" or not 18 <= now.hour < 21 or day in self.gw.store.promised(day):
+            return
+        f = await self.forecast()
+        if f and f.get("tomorrow") is not None and not f["note"]:
+            t = self.gw.store.clock.last or self.gw.store.clock.now()
+            self.gw.store.promise(day, t, f["tomorrow"], f["range"])
+            hours = {h for h, *_ in f["tomorrow_h"]}
+            used = {m or "best_match": x["next"] for m, x in self._weather[2]["models"].items()}
+            seen = {**used, **await solar.fetch_watched(round(self.cfg["night"]["lat"], 1), round(self.cfg["night"]["lon"], 1))}
+            self.gw.store.watch(day, t, {m: {h: x for h, x in sun.items() if h in hours} for m, sun in seen.items()})
+
+    @staticmethod
+    def about(plan: dict) -> str:
+        """The reason for the target, in words."""
+        if plan["sun_kwh"] is None:
+            return plan["note"]
+        s = f"сонце дасть близько {num(plan['sun_kwh'])} кВт·год"
+        if plan["range"]:
+            s += f", імовірно від {num(plan['range'][0])} до {num(plan['range'][1])}"
+        if plan["over_kwh"] is not None:
+            s += f"; якщо зарядити до {plan['max_soc']} %, не вмістилося б {num(plan['over_kwh'])}" if plan["over_kwh"] >= 0.1 else "; усе вміститься"
+        return s + (f"; {plan['note']}" if plan["note"] else "")
+
+    async def preview(self) -> dict | None:
+        """The same look ahead for the page, at any time of the day. Asks the weather service at most twice an hour."""
+        t, now = self.gw.store.clock.last or self.gw.store.clock.now(), self.inverter_now()
+        st = self.gw.map.decode("holding", self.gw.words["holding"])
+        win = window(st.get("h68_ac_charge_window_1_start"), st.get("h69_ac_charge_window_1_end"), now)
+        if win is None or self.cfg["night"]["mode"] == "off":
+            return None
+        if self._seen is None or not 0 <= t - self._seen[0] < 1800:
+            self._seen = t, asyncio.create_task(self.look_ahead(dict(self.cfg["night"]), t, now, win, tries=1))
+        plan = await asyncio.shield(self._seen[1])
+        return {**plan, "about": self.about(plan), "promised": self.gw.store.promised((now - timedelta(days=8)).strftime("%Y-%m-%d"))}
+
+    async def look_ahead(self, cfg: dict, t: float, now: datetime, win: tuple[datetime, datetime], tries: int = 3) -> dict:
+        """What the day after the window brings and how full to charge before it. Never raises: without data the answer is the maximum."""
+        plan = {"from": win[0].strftime("%H:%M"), "to": win[1].strftime("%H:%M"), "day": win[1].strftime("%Y-%m-%d"), "max_soc": int(cfg["max_soc"]),
+                "target": int(cfg["max_soc"]), "sun_kwh": None, "range": None, "load_kwh": None, "over_kwh": None, "note": "", "checked": []}
+        try:
+            if cfg["sun"] == "none":
+                return {**plan, "note": "сонце не враховується"}
+            if self._hours and not self._hours.done():
+                await asyncio.wait({self._hours}, timeout=300)       # the first start reads a month of history
+            off = round((now - datetime.fromtimestamp(t, timezone.utc).replace(tzinfo=None)).total_seconds() / 900) * 900
+            hours = {h: x for h, x in self.gw.store.hours(t - (solar.LEARN_DAYS + 1) * solar.DAY).items() if x}
+            start = int((t + (win[0] - now).total_seconds()) // solar.HOUR * solar.HOUR)
+            end = start + max(1, round((win[1] - win[0]).total_seconds() / solar.HOUR)) * solar.HOUR
+            ahead = [start + i * solar.HOUR for i in range(24)]
+            day = [h for h in range(int((end + off) // solar.DAY * solar.DAY - off) // solar.HOUR * solar.HOUR, ahead[-1] + 1, solar.HOUR)
+                   if (h + off) // solar.DAY == (end + off) // solar.DAY]
+            note, sun = "", None
+            if cfg["sun"] == "forecast":
+                sun, plan["checked"], note = await self._by_weather(cfg, t, hours, off, sorted({*ahead, *day}), tries)
+            if sun is None:
+                mean = solar.mean_day(hours, t)
+                if mean is None:
+                    return {**plan, "note": note or "історії сонця ще немає"}
+                sun = {h: mean[h % solar.DAY // solar.HOUR] for h in {*ahead, *day}}
+                note += (", " if note else "") + "узято середнє за останні 3 дні"
+            plan["sun_kwh"], plan["note"] = round(sum(sun[h] for h in day) / 1000, 1), note
+            if (r := solar.spread(plan["sun_kwh"], plan["checked"])) and not note:
+                plan["range"] = list(r)
+            load, kwh = solar.usual_load(hours, t, off), self._battery_kwh()
+            if load is None or not kwh:
+                plan["note"] = "ємність батареї невідома" if not kwh else "для споживання дому треба хоча б 3 дні історії"
+                return plan
+            floor = min(90, self.gw.words["holding"].get(105) or 20)
+            course = [(sun[h], load[int((h + off) % solar.DAY // solar.HOUR)], h < end) for h in ahead]
+            share = solar.battery_share(hours, floor)
+            plan["load_kwh"] = round(sum(x[1] for x in course if not x[2]) / 1000, 1)
+            plan["over_kwh"] = round(solar.wasted(cfg["max_soc"], course, kwh, share, floor), 1)
+            plan["target"] = solar.night_target(cfg["min_soc"], cfg["max_soc"], course, kwh, share, floor)
+            if plan["target"] == plan["max_soc"]:
+                plan["over_kwh"] = 0.0
+            return plan
+        except Exception as e:
+            log.warning("look ahead: %s: %s", type(e).__name__, e, exc_info=True)
+            return {**plan, "target": int(cfg["max_soc"]), "note": "прогноз не вдалося порахувати"}
+
+    async def _get_weather(self, cfg: dict, t: float, tries: int) -> dict | None:
+        """The page, the look ahead and the night plan share one answer for half an hour."""
+        key = cfg["lat"], cfg["lon"]
+        async with self._asking:
+            if self._weather and self._weather[1] == key and 0 <= t - self._weather[0] < 1800:
+                return self._weather[2]
+            for i in range(tries):
+                try:
+                    self._weather = t, key, await solar.fetch_weather(*key)
+                    return self._weather[2]
+                except Exception as e:
+                    log.warning("weather forecast: %s: %s", type(e).__name__, e)
+                    if i + 1 < tries:
+                        await asyncio.sleep(self.RETRY_S)
+        return None
+
+    async def forecast(self) -> dict | None:
+        """Today and tomorrow by the hour, for the main page. None until the owner has chosen the weather forecast and named the place."""
+        cfg, t = dict(self.cfg["night"]), self.gw.store.clock.last or self.gw.store.clock.now()
+        if cfg["sun"] != "forecast" or None in (cfg["lat"], cfg["lon"]):
+            return None
+        off = round((self.inverter_now() - datetime.fromtimestamp(t, timezone.utc).replace(tzinfo=None)).total_seconds() / 900) * 900
+        first = int(((t + off) // solar.DAY * solar.DAY - off) // solar.HOUR * solar.HOUR)
+        days = [[first + (d * 24 + h) * solar.HOUR for h in range(24)] for d in (0, 1)]
+        hours = {h: x for h, x in self.gw.store.hours(t - (solar.LEARN_DAYS + 1) * solar.DAY).items() if x}
+        sun, checked, note = await self._by_weather(cfg, t, hours, off, sum(days, []), 1)
+        if sun is None:
+            return {"note": note}
+        left = sum(sun[h] * min(1.0, max(0.0, (h + solar.HOUR - t) / solar.HOUR)) for h in days[0]) / 1000
+        tomorrow = round(sum(sun[h] for h in days[1]) / 1000, 1)
+        return {"note": note, "left": round(left, 1), "tomorrow": tomorrow, "range": None if note else solar.spread(tomorrow, checked), "offset": off,
+                "today_h": [[h, round(sun[h]), hours[h]["pv"] if h in hours else None] for h in days[0]],
+                "tomorrow_h": [[h, round(sun[h]), None] for h in days[1]]}
+
+    async def _by_weather(self, cfg: dict, t: float, hours: dict, off: float, ahead: list[int], tries: int) -> tuple[dict | None, list, str]:
+        """(W of the sun by hour, or None; how past days came out; why it is missing or changed)."""
+        w = await self._get_weather(cfg, t, tries)
+        models = [m for m in w["models"].values() if all(h in m["next"] for h in ahead)] if w else []
+        if not models:
+            return None, [], "прогноз погоди недоступний"
+
+        def count():
+            sky = solar.mix(models)
+            light = {h: solar.on_panels(x, h, cfg["lat"], cfg["lon"], cfg["tilt"]) for h, x in sky["past"].items() if h + solar.HOUR <= t}
+            roof = solar.Roof.learn(light, hours, cfg["kwp"])
+            return roof, solar.check(light, hours, cfg["kwp"], off) if roof else [], sky["next"]
+        roof, checked, sky = await asyncio.to_thread(count)
+        if roof is None:
+            return None, [], "панелі ще мало працювали, щоб навчитися на них"
+        last_h = int(t // solar.HOUR - 1) * solar.HOUR
+        sun = {h: roof.watts(h, solar.on_panels(sky[h], h, cfg["lat"], cfg["lon"], cfg["tilt"])) for h in {*ahead, last_h} if h in sky}
+        sun = solar.follow(sun, hours, t, roof.scale)
+        last = checked[-1] if checked and t + off - checked[-1]["day"] < 3 * solar.DAY else None
+        if last and last["said"] >= 2 and last["gave"] < 0.35 * last["said"] and any(w["snow"].get(h, 0) >= 0.01 for h in ahead):
+            part = last["gave"] / last["said"]
+            return {h: x * part for h, x in sun.items()}, checked, "панелі, схоже, під снігом"
+        return sun, checked, ""
+
+
+MODE_UK = {"off": "вимкнено", "advise": "лише поради", "auto": "автоматично"}

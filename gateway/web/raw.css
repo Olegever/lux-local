@@ -1,0 +1,10 @@
+/* Raw registers of an inverter without a map, on top of login.css and setup.css. */
+main { width: min(calc(100% - 24px), 760px); }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; } .acts > * { flex: 1 1 260px; margin: 0; padding: 0 12px; }
+.spaces { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; margin-top: 20px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 5px 8px; text-align: right; border-bottom: 1px solid color-mix(in srgb, var(--line) 35%, transparent); } th { color: var(--mut); font-weight: 600; }
+th:first-child, td:first-child { text-align: left; }
+.new td { color: var(--acc); font-weight: 600; }
+.foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 24px 0 0; } .foot a { color: var(--acc); } .foot button { width: auto; padding: 0 16px; }
+#wait + section { margin-top: 0; padding-top: 0; border-top: 0; }

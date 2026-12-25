@@ -1,0 +1,60 @@
+name: Packages
+# Builds and tries out the Docker image and the Windows installer. Nothing is published: the files are attached to the run.
+on:
+  push:
+    branches: [main]
+    paths: &paths [packaging/**, gateway/**, .github/workflows/packages.yml]
+  pull_request:
+    paths: *paths
+permissions:
+  contents: read
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: gateway/requirements.txt
+      - run: pip install -r gateway/requirements.txt
+      - run: docker compose -f packaging/docker/compose.yaml build
+      - run: packaging/docker/smoke.sh
+      - run: mkdir dist && docker save lux-local:latest | gzip > dist/lux-local-docker-amd64.tar.gz
+      - uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+      - name: arm64 (Raspberry Pi)
+        run: |
+          docker buildx build --platform linux/arm64 -f packaging/docker/Dockerfile -t lux-local:latest --load .
+          docker run --rm --platform linux/arm64 lux-local:latest python -c "import luxlocal.server, luxlocal.webpush, pylxpweb, ssl, platform; assert ssl.HAS_PSK; print(platform.machine())"
+          docker save lux-local:latest | gzip > dist/lux-local-docker-arm64.tar.gz
+          cp packaging/docker/compose.yaml packaging/docker/README.md packaging/docker/README.en.md dist/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: docker
+          path: dist
+          retention-days: 14
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: gateway/requirements.txt
+      - run: pip install -r gateway/requirements.txt
+      - run: packaging/windows/build.ps1
+      - run: packaging/windows/smoke.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-installer
+          path: dist
+          retention-days: 14

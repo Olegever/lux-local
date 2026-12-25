@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1114" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/login.css">
+<link rel="stylesheet" href="/static/setup.css">
+<link rel="stylesheet" href="/static/raw.css">
+<title>Регістри інвертора</title>
+</head>
+<body>
+<main>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="34" height="34"><p id="brand"></p></div>
+  <section id="wait">
+    <h1>Чекаю на інвертор</h1>
+    <p id="waitMsg">Шлюз ще не отримав від нього жодної відповіді.</p>
+  </section>
+  <section id="raw" hidden>
+    <h1>Цієї моделі ще немає в карті</h1>
+    <p>Зв'язок є, дані зберігаються. Але що означає кожен регістр вашого інвертора, ще не перевірено, тому тут сирі числа, а не вгадані показники.</p>
+    <p id="ident"></p>
+    <div class="acts">
+      <a class="btn" href="/api/report" download>Завантажити файл для розробників</a>
+      <button type="button" class="quiet" id="trip2">Показати за картою TriP2</button>
+    </div>
+    <p>У файлі немає серійного номера й пароля екрана. Карта TriP2 підійде, лише якщо у вас інша потужність цієї ж серії: звіряйте цифри з екраном інвертора. Змінювати налаштування з нею не можна.</p>
+    <p id="msg" role="alert"></p>
+    <div class="spaces">
+      <div><h2>Показники</h2><table><thead><tr><th>Адреса</th><th>Число</th><th>Hex</th></tr></thead><tbody id="input"></tbody></table></div>
+      <div><h2>Налаштування</h2><table><thead><tr><th>Адреса</th><th>Число</th><th>Hex</th></tr></thead><tbody id="holding"></tbody></table></div>
+    </div>
+  </section>
+  <p class="foot"><a href="/setup">Підключення й домашня мережа</a> <a href="/api/diagnostics" target="_blank" rel="noopener">Звіт про проблему</a> <button type="button" class="quiet" id="exit">Вийти</button></p>
+  <p id="lang"></p>
+</main>
+<script src="/lang.js"></script>
+<script src="/static/i18n.js"></script>
+<script src="/static/raw.js"></script>
+</body>
+</html>

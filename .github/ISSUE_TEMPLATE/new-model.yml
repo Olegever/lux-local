@@ -1,0 +1,35 @@
+name: Нова модель інвертора / New inverter model
+description: Замість показників видно сирі регістри / You see raw registers instead of readings
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Серійні номери сюди не пишіть. Do not write serial numbers here.
+  - type: input
+    id: model
+    attributes:
+      label: Модель на наклейці / Model on the label
+      description: Лише назва моделі, без серійного номера. The model name only, no serial number.
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Файл для розробників / File for the developers
+      description: "Кнопка на сторінці із сирими регістрами, перетягніть файл сюди. The button on the raw registers page; drag the file here."
+    validations:
+      required: true
+  - type: textarea
+    id: screen
+    attributes:
+      label: Що тоді показував інвертор / What the inverter showed at that time
+      description: "Заряд батареї, напруги фаз, потужність сонця, мережі й дому з екрана інвертора та час. Battery charge, phase voltages, solar, grid and home power from the inverter's screen, and the time."
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Звіт про проблему / Problem report
+      description: "Посилання внизу сторінки із сирими регістрами. The link at the bottom of the raw registers page."
+      render: text
