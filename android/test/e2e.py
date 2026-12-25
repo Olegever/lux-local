@@ -138,6 +138,7 @@ async def main():
     gw = Gateway(tmp / "a")
     try:
         shell("settings put global hide_error_dialogs 1")     # a slow emulator blames its own launcher
+        shell("settings put secure immersive_mode_confirmations confirmed")   # "Viewing full screen", once per phone
         adb("install", "-r", str(HERE.parent / "build" / "lux-local.apk"))
         start()
         field = wait_node(by_id(f"{PACKAGE}:id/url"), "the address field")
