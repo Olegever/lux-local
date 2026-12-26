@@ -299,6 +299,9 @@ class NightTest(Bench):
         self.assertEqual(len(asked), 1)                         # the night plan's answer is used again
         self.assertEqual((len(f["today_h"]), len(f["tomorrow_h"]), f["left"]), (24, 24, 0))
         self.assertAlmostEqual(f["tomorrow"], gw.automation.st["plan"]["sun_kwh"], delta=0.1)
+        self.assertIsNone(f["promised"])                        # nothing was written down the evening before
+        gw.store.promise(gw.automation.inverter_now().strftime("%Y-%m-%d"), 0, 7.5, None)
+        self.assertEqual(asyncio.run(look())["promised"], 7.5)
         gw.automation.cfg["night"]["sun"] = "history"
         self.assertIsNone(asyncio.run(look()))                  # nobody asked for the weather: nothing is sent
 
