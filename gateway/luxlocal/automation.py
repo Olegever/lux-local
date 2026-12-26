@@ -543,7 +543,8 @@ class Automation:
             return {"note": note}
         left = sum(sun[h] * min(1.0, max(0.0, (h + solar.HOUR - t) / solar.HOUR)) for h in days[0]) / 1000
         tomorrow = round(sum(sun[h] for h in days[1]) / 1000, 1)
-        return {"note": note, "left": round(left, 1), "tomorrow": tomorrow, "range": None if note else solar.spread(tomorrow, checked), "offset": off,
+        today = self.inverter_now().strftime("%Y-%m-%d")
+        return {"note": note, "left": round(left, 1), "promised": self.gw.store.promised(today).get(today), "tomorrow": tomorrow, "range": None if note else solar.spread(tomorrow, checked), "offset": off,
                 "today_h": [[h, round(sun[h]), hours[h]["pv"] if h in hours else None] for h in days[0]],
                 "tomorrow_h": [[h, round(sun[h]), None] for h in days[1]]}
 

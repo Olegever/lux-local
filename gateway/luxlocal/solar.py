@@ -207,13 +207,13 @@ def spread(kwh: float, checked: list[dict]) -> tuple[float, float] | None:
 
 def follow(sun: dict[int, float], hours: dict[int, dict], t: float, scale: float) -> dict[int, float]:
     """The forecast (W by hour) corrected by the last full hour: a sky clearer or darker than forecast stays so for a while.
-    The correction fades by 0.7 an hour. On 125 days of satellite measurements this took about a fifth off the error of the rest of the
-    day in November and December and a tenth from May to October."""
+    The correction fades by 0.7 an hour. On 600 days of satellite measurements this took about a sixth off the error of the rest of the
+    day from November to April and a twelfth from May to October."""
     last = int(t // HOUR - 1) * HOUR
     h, said = hours.get(last), sun.get(last)
     if not h or said is None or (not free(h) and h["pv"] < said):          # a full battery held the panels back
         return sun
-    calm = 60 * scale                                                       # W: near sunrise a ratio means little
+    calm = 30 * scale                                                       # W: near sunrise a ratio means little
     more = min(3.0, max(1 / 3, (h["pv"] + calm) / (said + calm))) - 1
     return {k: x * (1 + more * 0.7 ** ((k - last) / HOUR)) if last < k < last + DAY / 2 else x for k, x in sun.items()}
 

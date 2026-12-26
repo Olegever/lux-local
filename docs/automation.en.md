@@ -22,7 +22,7 @@ It works out by the hour how much the sun will give, how much the home will use 
 - The clouds come from [Open-Meteo](https://open-meteo.com/), free for non-commercial use. It only gets the location rounded to 0.1°.
 - The forecast is the mean of three weather models: Open-Meteo's choice for your location, the European ECMWF and its machine learning version (AIFS).
 - What your roof makes of it, the gateway learns by itself. It compares the day-ahead forecasts of 30 days with what the panels gave, so tilt, shade and the usual forecast error are already included. You can enter the panel power and tilt; then the forecast is more accurate from the first days.
-- The rest of today is corrected by what the panels gave in the last full hour.
+- The rest of today is corrected by what the panels gave in the last full hour. The page "Now" shows the whole day (what the panels gave plus what is still to come) and beside it what was forecast the evening before.
 - Without a forecast it uses the average of the last 3 days. If that is missing too, the battery is charged to the highest value you set.
 
 **How to check it.** Every evening between 18:00 and 21:00 the gateway writes down the forecast for tomorrow, so that it can later be compared fairly with the measured value or with another service. It also stores what four more weather models said that evening; they do not affect the advice. The page shows the plan for the next night and how the forecast turned out, and the Now page shows how much solar is still to come today and tomorrow.

@@ -494,8 +494,11 @@ function renderForecast() {
   const bars = (l) => [h("div", { class: "fc-b", "aria-hidden": "true" }, ...l.filter(([t]) => at(t) >= a && at(t) <= b).map(([t, w, got]) => h("i", { class: got == null ? "next" : null, style: `height:${((got ?? w) / top * 100).toFixed(1)}%`, title: `${at(t)}:00, ${got == null ? T("прогноз") : T("було")} ${pw(got ?? w)}` }))),
     h("div", { class: "fc-x", "aria-hidden": "true" }, ...[a, Math.round((a + b + 1) / 2), b + 1].map((x) => h("span", {}, `${x}:00`)))];
   const day = (l, v, sub, list) => h("div", {}, h("span", {}, l), h("b", {}, v), h("small", {}, nb(sub)), ...bars(list));
-  const pv = todayE().pv, n = FC.night;
-  box.replaceChildren(...[head, h("div", { class: "fc-d" }, day(T("Сьогодні ще"), nf(f.left, 1), pv == null ? "" : T`уже дало ${nf(pv, 1)}`, f.today_h), day(T("Завтра"), nf(f.tomorrow, 1), f.range ? T`імовірно ${nf(f.range[0], 1)}–${nf(f.range[1], 1)}` : "", f.tomorrow_h)),
+  // the whole day, not only the rest of it: the rest gets smaller with every hour, however good the forecast is
+  const pv = todayE().pv, n = FC.night, said = f.promised;
+  const today = pv == null ? day(T("Сьогодні ще"), nf(f.left, 1), "", f.today_h)
+    : day(T("Сьогодні за день"), nf(pv + f.left, 1), said == null ? T`уже дало ${nf(pv, 1)}` : T`уже дало ${nf(pv, 1)}, учора обіцяв ${nf(said, 1)}`, f.today_h);
+  box.replaceChildren(...[head, h("div", { class: "fc-d" }, today, day(T("Завтра"), nf(f.tomorrow, 1), f.range ? T`імовірно ${nf(f.range[0], 1)}–${nf(f.range[1], 1)}` : "", f.tomorrow_h)),
     f.note ? h("p", { class: "sub-l" }, T`Увага: ${f.note}.`) : null,
     n ? h("a", { class: "go-l", href: "#control" }, h("span", {}, FC.mode === "auto" ? T("Уночі зарядиться до ") : T("Порада: уночі заряджати до "), h("b", {}, nb(`${n.target} %`)))) : null].filter(Boolean));
 }

@@ -142,7 +142,7 @@ class Today(unittest.TestCase):
         return s.follow(self.SUN, {T0 + 9 * 3600: hour(pv, **kw)}, T0 + 10 * 3600 + 600, 6)
 
     def test_follows_the_last_hour_and_fades(self):
-        f = self.go(2360)                                                   # (2360 + 360) / (1000 + 360) = 2 times the forecast
+        f = self.go(2180)                                                   # (2180 + 180) / (1000 + 180) = 2 times the forecast
         self.assertAlmostEqual(f[T0 + 10 * 3600], 1700)
         self.assertAlmostEqual(f[T0 + 11 * 3600], 1490)
         self.assertEqual(f[T0 + 9 * 3600], 1000)
