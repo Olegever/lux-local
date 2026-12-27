@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
 from . import control, solar
@@ -150,6 +151,8 @@ class Limiter:
 
 # ---- the night charge -------------------------------------------------------------
 LEAD = timedelta(minutes=30)
+AC_ENABLE, AC_TYPE = (21, 1 << 7, 1 << 7), (120, 0b111 << 1, 1 << 1)
+NIGHT_START, NIGHT_END = 68, 69
 
 
 def window(start: str | None, end: str | None, now: datetime) -> tuple[datetime, datetime] | None:
@@ -243,6 +246,7 @@ class Automation:
         # wrote: the power word we set last (someone else's change is noticed by it); day/writes/raises: today's count; plan: last night plan
         self.st = {"wrote": None, "day": "", "writes": 0, "raises": 0, "plan": None, **(gw.store.meta_get("automation_state") or {})}
         self.limiter = Limiter()
+        self._revision = dict.fromkeys(DEFAULTS, 0)
         self.retry_at = self.advised = -1e9
         self.refused = 0
         self._sun: tuple[str, asyncio.Task] | None = None
@@ -250,7 +254,7 @@ class Automation:
         self._asking = asyncio.Lock()
         self._hours: asyncio.Task | None = None
         self._hours_at = -1e9
-        self._seen: tuple[float, dict] | None = None        # the last look ahead for the page
+        self._seen: tuple[float, str, asyncio.Task] | None = None   # the last look ahead for the page
 
     # ---- settings ------------------------------------------------------------
     def update_settings(self, new: dict):
@@ -267,6 +271,8 @@ class Automation:
         for part, name in (("limiter", "Обмеження заряду за напругою"), ("night", "Нічний заряд")):
             if cfg[part]["mode"] != self.cfg[part]["mode"]:
                 self._event(t, "mode_" + part, f"{name}: {MODE_UK[cfg[part]['mode']]}")
+            if cfg[part] != self.cfg[part]:
+                self._revision[part] += 1
         if cfg["limiter"] != self.cfg["limiter"]:
             self.limiter, self.st["wrote"] = Limiter(), None
         if cfg["night"] != self.cfg["night"]:
@@ -287,9 +293,11 @@ class Automation:
     def public(self) -> dict:
         st, v = self.gw.map.decode("holding", self.gw.words["holding"]), self.limiter.volts
         win = window(st.get("h68_ac_charge_window_1_start"), st.get("h69_ac_charge_window_1_end"), self.inverter_now())
+        plan = self.st["plan"]
         return {"settings": self.cfg, "power_kw": st.get("ac_chg_power_kw"), "stop_soc": st.get("ac_chg_stop_soc"),
                 "volts": round(min(v.values()), 1) if v else None, "writes_today": self.st["writes"] if self.st["day"] == self._day() else 0,
-                "limiter_mode": self.mode("limiter"), "night_mode": self.mode("night"), "plan": self.st["plan"],
+                "limiter_mode": self.mode("limiter"), "night_mode": self.mode("night"),
+                "plan": {k: v for k, v in plan.items() if k != "key"} if plan else None,
                 "window": [x.strftime("%H:%M") for x in win] if win else None, "charge_on": st.get("h21_b7_ac_charge_enable"),
                 "by_time": st.get("h120_b1_ac_charge_type") == 1, "battery_kwh": self._battery_kwh()}
 
@@ -321,7 +329,8 @@ class Automation:
         kwh = (v.get("bat_capacity_ah") or 0) * (v.get("bat_v") or 0) / 1000
         return round(kwh, 1) if kwh >= 1 else None
 
-    async def _write(self, t: float, addr: int, word: int, reason: str, up: bool = False) -> bool:
+    async def _write(self, t: float, addr: int, word: int, reason: str, up: bool = False, *,
+                     preconditions=(), plan_current: Callable[[], bool] | None = None) -> bool:
         """One write, at most. An unconfirmed one switches this part back to advice: a person has to look first."""
         if t < self.retry_at:
             return False
@@ -330,10 +339,20 @@ class Automation:
             self.st.update(day=day, writes=0, raises=0)
         if self.st["writes"] >= self.MAX_WRITES or (up and self.st["raises"] >= self.MAX_RAISES):
             return False
+        part = "limiter" if addr == POWER else "night"
+        revision = self._revision[part]
+        serial = self.gw.cfg.inverter_serial
+
+        def current() -> bool:
+            return (self._revision[part] == revision and self.cfg[part]["mode"] == "auto"
+                    and self.gw.cfg.inverter_serial == serial and (plan_current is None or plan_current()))
+
         cur = self.gw.words["holding"].get(addr)
         try:
-            await control.write_register(self.gw, addr, word, cur, reason=reason, source="auto")
+            await control.write_register(self.gw, addr, word, cur, preconditions, reason=reason, source="auto", guard=current)
         except control.WriteRefused as e:
+            if not current():
+                return False                       # superseded while waiting, no send or failed attempt to count
             self.retry_at, self.refused = t + 60, self.refused + 1
             log.info("automatic write refused: %s", e)
             if self.refused == 5:
@@ -341,10 +360,11 @@ class Automation:
             return False
         except control.WriteFailed:
             self._count(up)
-            part = "limiter" if addr == POWER else "night"
-            self.cfg[part]["mode"] = "advise"
-            self.gw.store.meta_set("automation", self.cfg)
-            self._event(t, "stopped", "Автоматику заряду зупинено: інвертор не підтвердив зміну. Перевірте налаштування, далі лише поради", {"urgent": True})
+            if self.cfg[part]["mode"] == "auto":
+                self.cfg[part]["mode"] = "advise"
+                self._revision[part] += 1
+                self.gw.store.meta_set("automation", self.cfg)
+            self._event(t, "stopped", "Інвертор не підтвердив автоматичну зміну. Перевірте налаштування заряду", {"urgent": True})
             return False
         self.refused = 0
         self._count(up)
@@ -377,14 +397,18 @@ class Automation:
         auto = self.mode("limiter") == "auto"
         if auto and self.st["wrote"] not in (None, word):
             self.cfg["limiter"]["mode"] = "advise"
+            self._revision["limiter"] += 1
             self.gw.store.meta_set("automation", self.cfg)
             self.st["wrote"] = None
             self._save()
             self._event(t, "manual", f"Потужність заряду змінили без автоматики ({num(word / 10)} кВт), тому вона не втручається. Далі лише поради")
             auto = False
         now = word / 10
-        want = self.limiter.update(t, v, now, self.cfg["limiter"], self.gw.notifier.breaker_a if self.gw.notifier else None)
+        limiter = self.limiter
+        want = limiter.update(t, v, now, self.cfg["limiter"], self.gw.notifier.breaker_a if self.gw.notifier else None)
         if want is None or round(want * 10) == word:
+            return
+        if want > now and self.gw.power_stale(t):      # the phase load is not known now: never charge harder on old numbers
             return
         if not auto:
             # advice changes nothing on the grid, so only the first step of an episode makes sense
@@ -392,20 +416,38 @@ class Automation:
                 self.advised = t
                 self._event(t, "advice_power", f"Порада: зменшити заряд від мережі з {num(now)} до {num(want)} кВт ({self.limiter.why})")
             return
-        if await self._write(t, POWER, round(want * 10), self.limiter.why, up=want > now):
+        if await self._write(t, POWER, round(want * 10), limiter.why, up=want > now) and self.limiter is limiter:
             self.st["wrote"] = round(want * 10)
             self._save()
-            self.limiter.done(t, now, want)
+            limiter.done(t, now, want)
+
+    def _night_schedule(self, now: datetime):
+        words, seen = self.gw.words["holding"], self.gw.word_time["holding"]
+        if any(a not in words or a not in seen for a in (NIGHT_START, NIGHT_END)):
+            return None
+        st = self.gw.map.decode("holding", {a: words[a] for a in (NIGHT_START, NIGHT_END)})
+        win = window(st.get("h68_ac_charge_window_1_start"), st.get("h69_ac_charge_window_1_end"), now)
+        if win is None:
+            return None
+        start, end = win
+        key = f"{self.gw.cfg.inverter_serial}/{self.gw.profile}/{start.isoformat()}/{end.isoformat()}"
+        return key, win, (AC_ENABLE, AC_TYPE, (NIGHT_START, 0xFFFF, words[NIGHT_START]), (NIGHT_END, 0xFFFF, words[NIGHT_END]))
+
+    def _charges_by_time(self) -> bool:
+        """Only then a target may be written. Advice and the look ahead do not need it: the page says what to switch on."""
+        words, seen = self.gw.words["holding"], self.gw.word_time["holding"]
+        return all(a in words and a in seen and words[a] & mask == required for a, mask, required in (AC_ENABLE, AC_TYPE))
 
     async def _night(self, t: float):
         cfg, words, now = self.cfg["night"], self.gw.words["holding"], self.inverter_now()
-        if any(a not in self.gw.word_time["holding"] for a in (STOP_SOC, 68, 69)):
+        if STOP_SOC not in words or STOP_SOC not in self.gw.word_time["holding"]:
             return
-        st = self.gw.map.decode("holding", {a: words[a] for a in (68, 69)})
-        win = window(st.get("h68_ac_charge_window_1_start"), st.get("h69_ac_charge_window_1_end"), now)
-        if win is None or now < win[0] - LEAD:
+        schedule = self._night_schedule(now)
+        if schedule is None:
             return
-        key = win[0].strftime("%Y-%m-%d %H:%M")
+        key, win, preconditions = schedule
+        if now < win[0] - LEAD:
+            return
         plan = self.st["plan"]
         if not plan or plan["key"] != key:
             if self._sun is None or self._sun[0] != key:
@@ -416,9 +458,15 @@ class Automation:
             self._save()
             if plan["done"]:
                 self._event(t, "advice_night", f"Порада на ніч: заряджати від мережі до {plan['target']} % ({plan['about']})", {"target": plan["target"]})
-        if plan["done"] or self.mode("night") != "auto":
+        if plan["done"] or self.mode("night") != "auto" or not self._charges_by_time():
             return
-        if words[STOP_SOC] == plan["target"] or await self._write(t, STOP_SOC, plan["target"], "план на ніч"):
+
+        def plan_current() -> bool:
+            now = self.inverter_now()
+            return self._charges_by_time() and self._night_schedule(now) == schedule and now >= win[0] - LEAD
+
+        if words[STOP_SOC] == plan["target"] or await self._write(t, STOP_SOC, plan["target"], "план на ніч",
+                                                                 preconditions=preconditions, plan_current=plan_current):
             plan["done"] = True
             self._save()
 
@@ -459,13 +507,16 @@ class Automation:
     async def preview(self) -> dict | None:
         """The same look ahead for the page, at any time of the day. Asks the weather service at most twice an hour."""
         t, now = self.gw.store.clock.last or self.gw.store.clock.now(), self.inverter_now()
-        st = self.gw.map.decode("holding", self.gw.words["holding"])
-        win = window(st.get("h68_ac_charge_window_1_start"), st.get("h69_ac_charge_window_1_end"), now)
-        if win is None or self.cfg["night"]["mode"] == "off":
+        schedule = self._night_schedule(now)
+        if schedule is None or self.cfg["night"]["mode"] == "off":
             return None
-        if self._seen is None or not 0 <= t - self._seen[0] < 1800:
-            self._seen = t, asyncio.create_task(self.look_ahead(dict(self.cfg["night"]), t, now, win, tries=1))
-        plan = await asyncio.shield(self._seen[1])
+        key, win, _ = schedule
+        revision = self._revision["night"]
+        if self._seen is None or self._seen[1] != key or not 0 <= t - self._seen[0] < 1800:
+            self._seen = t, key, asyncio.create_task(self.look_ahead(dict(self.cfg["night"]), t, now, win, tries=1))
+        plan = await asyncio.shield(self._seen[2])
+        if self._revision["night"] != revision or self._night_schedule(self.inverter_now()) != schedule:
+            return None
         return {**plan, "about": self.about(plan), "promised": self.gw.store.promised((now - timedelta(days=8)).strftime("%Y-%m-%d"))}
 
     async def look_ahead(self, cfg: dict, t: float, now: datetime, win: tuple[datetime, datetime], tries: int = 3) -> dict:

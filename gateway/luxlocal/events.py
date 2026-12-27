@@ -96,16 +96,18 @@ def detect(m, prev: dict | None, cur: dict, prev_alarms: set, cur_alarms: list[d
             ev.append(("grid", "grid_lost", "Мережа зникла на всіх фазах", _volts(cur)))
         else:
             ev.append(("grid", "grid_back", "Мережа повернулася", _volts(cur)))
-    # individual phases (only while grid isn't entirely lost)
-    if g1 == "ok" or g0 == "ok":
+    # Partial restoration starts new phase intervals, even for phases still dead.
+    if g1 != "lost" and (g1 == "ok" or g0 == "ok"):
         f0 = prev.get("_phase_cls") or phase_flags(prev, None, lim)
         f1 = phase_flags(cur, f0, lim)
         cur["_phase_cls"] = f1
+        restoring = g0 == "lost" and g1 == "ok"
         for ph in f1:
             a, b = f0.get(ph), f1[ph]
-            if a is None or a == b or g1 == "lost":
-                continue
-            if g0 == "lost" and b == "ok":            # "grid back" already says it; no "phase ok" x3
+            if restoring:
+                if b == "ok":                        # already covered by "grid back"
+                    continue
+            elif a is None or a == b:
                 continue
             v = cur.get(dict(PHASES)[ph])
             if b == "dead":

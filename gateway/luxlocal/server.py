@@ -202,8 +202,36 @@ def make_app(gw, store_ro_factory, auth: au.Auth, wizard=None):
         t0 = num(q, "from", t1 - 7 * 86400)
         kinds = [k for k in q.get("kinds", "").split(",") if k][:20] or None
         limit = int(max(1, min(num(q, "limit", 5000), 5000)))
-        rows = await ro(lambda st: st.events(t0, t1, kinds, limit))
+        before = None
+        if "before_t" in q or "before_id" in q:
+            stamp = num(q, "before_t", None)
+            try:
+                event_id = int(q.get("before_id", ""))
+            except ValueError:
+                raise BadRequest("before_id: not an integer")
+            if stamp is None or not 0 < event_id < 2**63:
+                raise BadRequest("before_t and a positive before_id are required")
+            before = stamp, event_id
+        rows = await ro(lambda st: st.events(t0, t1, kinds, limit, before))
         return jres([{**r, "data": None} if (r.get("data") or {}).get("addr") == LCD_PASSWORD_REG else r for r in rows])
+
+    async def event_summary(req):
+        q = req.query
+        t1 = num(q, "to", time.time())
+        t0 = num(q, "from", t1 - 30 * 86400)
+        raw_days = q.get("days", "").split(",") if q.get("days") else []
+        if len(raw_days) > 31 or any(not day for day in raw_days):
+            raise BadRequest("days: expected up to 31 day boundaries")
+        days = [num({"days": day}, "days", None) for day in raw_days]
+        if (not t0 < t1 or (days and (days != sorted(set(days)) or days[0] < t0 or days[-1] > t1))):
+            raise BadRequest("days: expected increasing boundaries within from and to")
+        return jres(await ro(lambda st: st.event_summary(t0, t1, days)))
+
+    async def outage_start(req):
+        before = num(req.query, "before", None)
+        if before is None:
+            raise BadRequest("before is required")
+        return jres(await ro(lambda st: st.outage_start(before)))
 
     async def settings_history(req):
         since = num(req.query, "from", 0)
@@ -575,6 +603,8 @@ def make_app(gw, store_ro_factory, auth: au.Auth, wizard=None):
     app.router.add_get("/api/codes", codes_)
     app.router.add_get("/api/history", history)
     app.router.add_get("/api/events", events_)
+    app.router.add_get("/api/events/summary", event_summary)
+    app.router.add_get("/api/events/outage-start", outage_start)
     app.router.add_get("/api/settings/history", settings_history)
     app.router.add_get("/api/link", linklog)
     app.router.add_get("/api/raw", raw)

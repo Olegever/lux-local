@@ -163,12 +163,19 @@ class Wizard:
         if self._connect.locked():
             raise SetupError("Перевірка вже триває.")
         async with self._connect:
+            if self.gw.owner and self.gw.owner != v["inverter_serial"]:
+                return {"ok": False, "error": "Для іншого серійного номера потрібен окремий каталог LUXLOCAL_HOME."}
             if body.get("force") is True:
-                self._save(v)
-                await self.gw.use_link(None, v)
+                async with self.gw.link_free():
+                    if self.gw.owner and self.gw.owner != v["inverter_serial"]:
+                        return {"ok": False, "error": "Для іншого серійного номера потрібен окремий каталог LUXLOCAL_HOME."}
+                    self._save(v)
+                    await self.gw.use_link(None, v, held=True)
                 return {"ok": True, "checked": False}
             trial = self.link_factory(dataclasses.replace(self.gw.cfg, **v))
             async with self.gw.link_free():
+                if self.gw.owner and self.gw.owner != v["inverter_serial"]:
+                    return {"ok": False, "error": "Для іншого серійного номера потрібен окремий каталог LUXLOCAL_HOME."}
                 try:
                     await trial.connect()
                     ident = await models.read_ident(trial)

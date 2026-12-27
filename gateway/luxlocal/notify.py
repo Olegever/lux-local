@@ -256,6 +256,8 @@ class Notifier:
                 return r.status
 
     async def _once(self, p: dict, m: Message, t: float) -> int:
+        if not self.enabled:
+            return 403
         lang = p.get("lang", i18n.SOURCE)
         payload = json.dumps({"title": i18n.tr(m.title, lang), "body": i18n.tr(m.body, lang), "tag": m.tag, "t": int(t), "urgent": m.urgent,
                               "lang": lang, "at": i18n.tr("О {0}.", lang)}, ensure_ascii=False).encode()
@@ -293,6 +295,8 @@ class Notifier:
 
     async def test(self, i: str) -> str | None:
         """One immediate try. None when the push service accepted it, else the reason."""
+        if not self.enabled:
+            return "Web Push disabled"
         p = self.phones.get(i)
         if p is None:
             return "phone not found"

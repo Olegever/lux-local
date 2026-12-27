@@ -233,13 +233,15 @@ def usual_load(hours: dict[int, dict], now: float, off: float) -> dict[int, floa
 def battery_share(hours: dict[int, dict], floor: float) -> float:
     """What part of the need that the sun does not cover comes from the battery while the grid is there; the rest is the grid's."""
     need = got = 0.0
+    eligible = 0
     for h in hours.values():
         lack = h["load"] - h["pv"]
-        if lack > 50 and h["soc"] > floor + 5 and h["chg"] < 50 and h["dis"] > 0:
-            need, got = need + lack, got + min(lack, h["dis"])
-    idle = sum(h["load"] > h["pv"] + 50 and h["soc"] > floor + 5 and h["chg"] < 50 and not h["dis"] for h in hours.values())
-    if need <= 0:
-        return 0.0 if idle >= 24 else 1.0
+        if lack > 50 and h["soc"] > floor + 5 and h["chg"] < 50:
+            eligible += 1
+            need += lack
+            got += min(lack, max(0, h["dis"]))
+    if got == 0 and eligible < 24:
+        return 1.0
     return got / need
 
 

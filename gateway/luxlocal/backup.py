@@ -4,6 +4,7 @@ Runs in a worker thread with its own read-only connection, so polling and the we
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import sqlite3
 import time
@@ -13,6 +14,7 @@ log = logging.getLogger("luxlocal.backup")
 
 KEEP = 3          # newest daily copies kept
 AFTER_HOUR = 3    # local hour after which the day's copy is made (quiet time)
+CHECK_PERIOD = 600
 
 
 def due(folder: Path, now: float | None = None) -> Path | None:
@@ -43,3 +45,19 @@ def make(db_path: Path, target: Path, keep: int = KEEP) -> Path:
         old.unlink(missing_ok=True)
     log.info("backup %s (%.1f MB)", target.name, target.stat().st_size / 1e6)
     return target
+
+
+async def run(db_path: Path, stop: asyncio.Event):
+    """Check the local date independently of the inverter connection."""
+    folder = db_path.parent / "backup"
+    while not stop.is_set():
+        try:
+            target = due(folder)
+            if target is not None:
+                await asyncio.to_thread(make, db_path, target)
+        except Exception:
+            log.exception("backup failed")
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=CHECK_PERIOD)
+        except asyncio.TimeoutError:
+            pass

@@ -21,6 +21,7 @@ create table if not exists settings(t real not null, addr integer not null, word
 create index if not exists settings_idx on settings(addr, t);
 create table if not exists events(id integer primary key, t real not null, kind text not null, code text, text text, data text);
 create index if not exists events_t on events(t);
+create index if not exists events_code_t on events(code,t);
 create table if not exists linklog(t real not null, event text not null, detail text);
 create index if not exists linklog_t on linklog(t);
 create table if not exists hours(t integer primary key, data text);
@@ -149,15 +150,48 @@ class Store:
                 out[a] = (r[0], unpack(r[1]))
         return out
 
-    def events(self, t0: float, t1: float, kinds: list[str] | None = None, limit: int = 5000):
+    def events(self, t0: float, t1: float, kinds: list[str] | None = None, limit: int = 5000,
+               before: tuple[float, int] | None = None):
         q, args = "select id,t,kind,code,text,data from events where t between ? and ?", [t0, t1]
         if kinds:
             q += " and kind in (%s)" % ",".join("?" * len(kinds))
             args += kinds
-        q += " order by t desc limit ?"
+        if before is not None:
+            q += " and (t,id) < (?,?)"
+            args.extend(before)
+        q += " order by t desc, id desc limit ?"
         args.append(max(1, min(int(limit), 5000)))
         return [dict(id=i, t=t, kind=k, code=c, text=x, data=json.loads(d) if d else None)
                 for i, t, k, c, x, d in self.db.execute(q, args)]
+
+    def event_summary(self, t0: float, t1: float, days: list[float]):
+        """Count by kind and browser-local day; older events share a single bucket."""
+        bucket = "null"
+        if days:
+            bucket = "case " + " ".join("when t >= ? then ?" for _ in days) + " end"
+        params = [value for i, day in reversed(list(enumerate(days))) for value in (day, i)]
+        return [dict(kind=kind, day=day, count=count) for kind, day, count in self.db.execute(
+            f"select kind, {bucket} as day, count(*) from events where t between ? and ? group by kind,day",
+            (*params, t0, t1))]
+
+    def outage_start(self, before: float):
+        """Latest grid, backup and per-phase transitions strictly before the window."""
+        groups = [("grid_lost", "grid_back"), ("backup_on", "backup_off"),
+                  *(tuple(f"phase_{ph}_{state}" for state in ("lost", "low", "high", "ok")) for ph in "RST")]
+        codes = [code for group in groups for code in group]
+        values = ",".join("(?)" for _ in codes)
+        rows = {code: dict(id=i, t=t, code=code, data=json.loads(data) if data else None)
+                for i, t, code, data in self.db.execute(f"""
+                    with codes(code) as (values {values})
+                    select e.id, e.t, e.code, e.data from codes c join events e on e.id = (
+                        select id from events where code=c.code and t<? order by t desc, id desc limit 1
+                    )""", (*codes, before))}
+        key = lambda e: (e["t"], e["id"])
+        latest = [max((rows[c] for c in group if c in rows), key=key, default=None) for group in groups]
+        grid = latest[0]
+        # A whole-grid transition resets all earlier phase intervals.
+        return sorted((e for i, e in enumerate(latest)
+                       if e is not None and (i < 2 or grid is None or key(e) > key(grid))), key=key)
 
     def write_events(self, limit: int) -> list[dict]:
         """The newest writes to the inverter, whatever their age."""
