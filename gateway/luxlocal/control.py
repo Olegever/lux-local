@@ -72,7 +72,7 @@ def item_allowed(cfg, rmap, key: str) -> bool:
 
 def blocked(cfg, rmap, addr: int | None = None) -> str | None:
     """Why the owner's config does not permit writing (this register), or None."""
-    if not cfg.writes_enabled:
+    if cfg.writes_enabled is not True:
         return "запис вимкнено (writes_enabled=false)"
     if cfg.write_model != rmap.model:
         return f"запис перевірено лише для {rmap.model}: вкажіть модель у write_model, якщо у вас саме вона"
@@ -142,7 +142,7 @@ def check_policy(cfg, rmap, addr: int, value: int, expect: int | None = None, li
 
 
 async def write_register(gw, addr: int, value: int, expect: int, preconditions=(), reason: str = "",
-                         source: str = "app", batch: str | None = None, undo_of: str | None = None) -> dict:
+                         source: str = "app", batch: str | None = None, undo_of: str | None = None, *, guard=None) -> dict:
     """preconditions: list of (addr, mask, required) checked on a fresh read of those registers.
     source: "app" or "auto"; batch joins the writes of one action, so that they are undone together."""
     why = blocked_on(gw, addr)
@@ -156,8 +156,13 @@ async def write_register(gw, addr: int, value: int, expect: int, preconditions=(
         except Exception as e:                       # nothing has been written yet
             raise WriteRefused(f"не вдалося перечитати H{a} перед записом ({type(e).__name__})") from e
 
+    def check_current():
+        if guard is not None and not guard():
+            raise WriteRefused("Автоматичну команду скасовано")
+
     link = gw.link
     async with gw.write_lock:
+        check_current()
         if gw.link is not link:                      # the setup page connected another one while this write waited
             raise WriteRefused("з'єднання з інвертором щойно змінили, перечитайте налаштування")
         if not link.connected or not hasattr(link, "write_single"):
@@ -173,11 +178,24 @@ async def write_register(gw, addr: int, value: int, expect: int, preconditions=(
             w = await fresh(paddr)
             if w & mask != req:
                 raise WriteRefused(f"передумова не виконана: H{paddr} & {mask:#06x} = {w & mask:#06x}, треба {req:#06x}")
-        t = gw.store.clock.now()
-        log.warning("WRITE H%d: %d -> %d (%s)", addr, cur, value, reason)
-        gw.store.link_event(t, "write", f"H{addr}: {cur} -> {value} ({reason})")
+        def before_send():
+            check_current()
+            why = blocked_on(gw, addr)
+            if why or gw.link is not link:
+                raise WriteRefused(why or "немає з'єднання з донглом")
+            log.warning("WRITE H%d: %d -> %d (%s)", addr, cur, value, reason)
+            gw.store.link_event(gw.store.clock.now(), "write", f"H{addr}: {cur} -> {value} ({reason})")
+
+        guarded = getattr(link, "guarded_send", False)
+        if not guarded:
+            before_send()
         try:
-            await link.write_single(addr, value)
+            if guarded:
+                await link.write_single(addr, value, before_send=before_send)
+            else:
+                await link.write_single(addr, value)
+        except WriteRefused:
+            raise
         except Exception as e:
             err = f"{type(e).__name__}: {e}"
         else:
@@ -255,20 +273,30 @@ async def set_settings(gw, changes: list[dict]) -> dict:
 def journal(gw, limit: int = 30) -> list[dict]:
     """Latest confirmed and unconfirmed writes, grouped by action, newest first. `undo` = can be taken back right now."""
     out: dict[str, dict] = {}
-    undone = set()
-    for e in gw.store.write_events(400):
+    restored, uncertain = {}, {}
+    events = gw.store.write_events(401)
+    for e in events[:400]:
         d = e["data"] or {}
         b = d.get("batch") or f"event-{e['id']}"
-        if d.get("undo_of") and d.get("ok"):
-            undone.add(d["undo_of"])
+        if d.get("undo_of"):
+            result = restored if d.get("ok") else uncertain
+            result.setdefault(d["undo_of"], set()).add(d["addr"])
         g = out.setdefault(b, {"batch": b, "t": e["t"], "source": d.get("source", "app"), "back": bool(d.get("undo_of")), "ok": True, "texts": [], "regs": []})
         g["ok"] = g["ok"] and bool(d.get("ok"))
         g["texts"].insert(0, e["text"])
         g["regs"].insert(0, (d["addr"], d["old"], d["new"]))
     rows = list(out.values())[:limit]
     for g in rows:
-        g["undone"] = g["batch"] in undone
-        g["undo"] = g["ok"] and not g["back"] and g["source"] == "app" and not g["undone"] and _undo_words(gw, g["regs"]) is not None
+        batch = g["batch"]
+        done = restored.get(batch, set())
+        remaining = {a for a, _, _ in g["regs"]} - done
+        # Never offer a retry for an uncertain result, or undo a truncated batch.
+        truncated = len(events) > 400 and (events[400]["data"] or {}).get("batch") == batch
+        g["undone"] = not remaining and not truncated
+        g["partial"] = bool((done or uncertain.get(batch)) and not g["undone"])
+        g["remaining"] = sorted(remaining) if g["partial"] else []
+        g["undo"] = (g["ok"] and not g["back"] and g["source"] == "app" and not truncated
+                     and not done and batch not in uncertain and _undo_words(gw, g["regs"]) is not None)
     return rows
 
 

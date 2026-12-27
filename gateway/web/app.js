@@ -194,6 +194,11 @@ function renderHeader() {
   if (!STATE) return;
   const c = conn(), off = c === "nopc" || c === "noinv";
   const fr = $("#fresh");
+  const warning = $("#staleBlocks"), stale = STATE.stale_blocks || [];
+  if (warning) {
+    warning.hidden = off || !stale.length;
+    warning.textContent = stale.length ? T("Частина даних давно не оновлювалася") + " (" + stale.join(", ") + ")" : "";
+  }
   const [cls, txt, tm] = c === "nopc" ? ["dead", T("без зв'язку з ПК")] : c === "noinv" ? ["dead", T("без інвертора")]
     : c === "stale" ? ["stale", T("застаріло"), `, ${hm(STATE.t)}`] : ["", STATE.demo ? T("демо-дані") : T("наживо"), `, ${hm(STATE.t)}`];
   if (STATE.demo) $("#exit").hidden = $("#nAsk").hidden = true;      // a demo has no login to leave and sends nothing to a phone
@@ -336,7 +341,7 @@ const put = (e, v) => { if (e.textContent !== v) e.textContent = v; };
 // (EPS, the charge), below zero it comes from it (the battery or the sun feeds GRID or is given to the grid).
 function flowOf(n) {
   const ld = PH.map((p) => { const w = phaseLoad(p), e = Math.min(w, V("eps_w_" + p) || 0); return [e, w - e]; }), E = ld.reduce((a, x) => a + x[0], 0), G = n.off ? 0 : ld.reduce((a, x) => a + x[1], 0);
-  const net = n.off ? 0 : n.imp - n.exp;
+  const net = n.off ? 0 : loadStale() ? NaN : n.imp - n.exp;
   return { ld, E, G, H: E + G, net, toInv: n.off ? 0 : net - G, bat: n.dis - n.chg };
 }
 // what feeds a load now, in words
@@ -394,7 +399,7 @@ const SHEETS = {
       kvRow(l, b, e), kvRow(T("Межа струму заряду"), un("bms_max_chg_a", T("А"))), kvRow(T("Межа струму розряду"), un("bms_max_dischg_a", T("А"))), ban.length ? kvRow(T("BMS заборонила"), ban.join(T(" і "))) : null, kvRow(T("Комірки"), V("cell_t_max") == null ? "—" : `${nf(V("cell_t_min"))}–${nf(V("cell_t_max"))} °C`))]; },
   inv: () => { const al = (STATE.alarms || []).map(codeInfo);
     return [h("dl", { class: "kv" }, kvRow(T("Режим"), modeTxt() || "—"), ...al.map((c) => kvRow(c.severity === "fault" ? T("Аварія") : T("Попередження"), c.code, c.title)), kvRow(T("Радіатор 1"), un("t_radiator1", "°C")), kvRow(T("Радіатор 2"), un("t_radiator2", "°C")), kvRow(T("Напруга шини"), un("bus1_v", T("В"))), kvRow(T("Частота EPS"), un("eps_hz", T("Гц"), 2)))]; },
-  grid: (n) => { const lim = LIM(), net = (p) => (n.off ? 0 : (V("import_w_" + p) || 0) - (V("export_w_" + p) || 0)), brk = STATE.breaker_a, F = flowOf(n);
+  grid: (n) => { const lim = LIM(), net = (p) => (n.off ? 0 : loadStale() ? NaN : (V("import_w_" + p) || 0) - (V("export_w_" + p) || 0)), brk = STATE.breaker_a, F = flowOf(n);
     return [phTable([phRow(T("Напруга, В"), PH.map((p) => voltCell(V("grid_v_" + p))), "vv"), phRow(T("Мінімум за добу"), PH.map((p, i) => minCell(minV?.[i]))), phRow(PH.some((p) => net(p) < 0) ? T("Потужність, Вт*") : T("Потужність, Вт"), PH.map((p) => (net(p) < 0 ? "−" : "") + nf(Math.abs(net(p))))), phRow(T("Струм, А"), PH.map((p) => { const a = gridAmps(p); return a == null ? "—" : [nf(a, 1), brk && a >= brk * 0.9 ? (a > brk ? "bad" : "warn") : ""]; }))]),
       PH.some((p) => net(p) < 0) ? h("p", { class: "hint" }, T("* мінус — віддається в мережу")) : null,
       h("dl", { class: "kv" }, kvRow(T("Разом"), n.off ? (n.live ? T("інвертор відключився") : T("мережі немає")) : pw(Math.abs(F.net)), n.off ? null : F.net < -30 ? T("віддається") : T("береться")), kvRow(T("Частота"), V("grid_hz") > 40 ? un("grid_hz", T("Гц"), 2) : "—"), kvRow(T("Межі підключення"), T`${nf(lim.low)}–${nf(lim.high)} В`), kvRow(T("Автомат на вводі"), brk ? T`${nf(brk)} А` : T("не вказано")))]; },
@@ -509,7 +514,9 @@ function renderForecast() {
 const PL_PLUS = (p) => ["inv_w_" + p, "import_w_" + p], PL_MINUS = (p) => ["export_w_" + p, "rect_w_" + p];
 // Without grid inv/import/export all read 0 and the house lives on the backup output alone, so the load is never less than eps_w_x.
 const PL_KEYS = ["r", "s", "t"].flatMap((p) => [...PL_PLUS(p), ...PL_MINUS(p), "eps_w_" + p]);
-const phaseLoad = (p) => Math.max(0, V("eps_w_" + p) || 0, PL_PLUS(p).reduce((a, k) => a + (V(k) || 0), 0) - PL_MINUS(p).reduce((a, k) => a + (V(k) || 0), 0));
+// a block of registers stopped answering and its values are gone: a sum without them would be a wrong number, so it is shown as "—"
+const loadStale = () => (STATE?.stale_blocks || []).some((b) => b[0] === "I") && PL_KEYS.some((k) => V(k) == null);
+const phaseLoad = (p) => loadStale() ? NaN : Math.max(0, V("eps_w_" + p) || 0, PL_PLUS(p).reduce((a, k) => a + (V(k) || 0), 0) - PL_MINUS(p).reduce((a, k) => a + (V(k) || 0), 0));
 // everything the phase carries: the house plus what charges the battery (= from the grid + from the inverter - to the grid)
 const phaseTotal = (p) => phaseLoad(p) + (V("rect_w_" + p) || 0);
 const phaseV = (p) => (V("eps_v_" + p) > 50 ? V("eps_v_" + p) : V("grid_v_" + p));
@@ -598,11 +605,14 @@ function zonesOf(hist, evs, t0, t1) {
   if (ts[0] - t0 > lim) Z.gap.push([t0, ts[0] - hs]);
   for (let i = 1; i < ts.length; i++) if (ts[i] - ts[i - 1] > lim) Z.gap.push([ts[i - 1] + hs, ts[i] - hs]);
   const end = ts[ts.length - 1]; if (t1 - end > lim) Z.gap.push([end + hs, t1]);
-  const raw = { grid: [], R: [], S: [], T: [] }, open = {}, sorted = [...evs].sort((a, b) => a.t - b.t);
+  const raw = { grid: [], R: [], S: [], T: [] }, open = {}, sorted = [...evs].sort(eventAscending);
   const close = (k, t) => { if (open[k] != null) { raw[k].push([open[k], t]); delete open[k]; } };
   for (const e of sorted) {
     const m = /^phase_(\w)_(\w+)$/.exec(e.code || "");
-    if (e.code === "grid_lost") { for (const p of "RST") close(p, e.t); open.grid ??= e.t; } else if (e.code === "grid_back") close("grid", e.t);
+    if (e.code === "grid_lost") { for (const p of "RST") close(p, e.t); open.grid ??= e.t; } else if (e.code === "grid_back") {
+      close("grid", e.t);
+      for (const p of gridBackDead(e)) open[p] ??= e.t;
+    }
     else if (m) { if (m[2] === "lost") open[m[1]] ??= e.t; else close(m[1], e.t); }
   }
   // still open: until the voltage is seen again, else until the last reading
@@ -849,32 +859,73 @@ function setupPwRange() {
 // ---------- outages: grid lost / on backup / low phase voltage, per day ----------
 let OUT = null, lastSwKey = "";
 const midnight = (t) => dayStart(t);
+const eventAscending = (a, b) => a.t - b.t || a.id - b.id;
+// Older grid_back records can contain a missing phase without a separate phase_lost event.
+function gridBackDead(e) {
+  return [..."RST"].filter((p) => {
+    const v = e.data?.["grid_v_" + p.toLowerCase()];
+    return Number.isFinite(v) && v < LIM().dead;
+  });
+}
+function eventPage(query, limit, before) {
+  const params = new URLSearchParams(query);
+  params.set("limit", limit);
+  if (before) {
+    params.set("before_t", before.t);
+    params.set("before_id", before.id);
+  }
+  return api("/api/events?" + params);
+}
 const durS = (sec) => { if (sec < 59.5) return T`${Math.round(sec)} с`; const m = Math.round(sec / 60); return m < 60 ? T`${m} хв` : T`${Math.floor(m / 60)} год${m % 60 ? T` ${m % 60} хв` : ""}`; };
 async function loadOutages() {
   const my = seqNext("out");
-  const t1 = Date.now() / 1000, d0 = dayStart(t1, 6), from = dayStart(t1, 9);
-  const evs = (await api(`/api/events?from=${from}&to=${t1}&kinds=grid,phase,backup&limit=5000`)).sort((a, b) => a.t - b.t);
+  const t1 = Date.now() / 1000, d0 = dayStart(t1, 6);
+  const q = { from: d0, to: t1, kinds: "grid,phase,backup" }, limit = 5000;
+  const [seed, first] = await Promise.all([api("/api/events/outage-start?before=" + d0), eventPage(q, limit)]);
+  const evs = [...first];
+  for (let page = first; page.length === limit && seqIs("out", my);) {
+    page = await eventPage(q, limit, page.at(-1));
+    evs.push(...page);
+  }
   if (!seqIs("out", my)) return;
   const iv = { grid: [], backup: [], low: [] }, open = {}, gone = {}, lost = [];
   const begin = (k, t) => { if (open[k] == null) open[k] = t; };
-  const end = (k, t, into) => { if (open[k] != null) { iv[into].push([open[k], t]); delete open[k]; } };
-  for (const e of evs) {
-    const c = e.code, m = /^phase_(\w)_(\w+)$/.exec(c);
-    if (m || c === "grid_lost") for (const p of m ? [m[1]] : "RST") if (gone[p] != null) { lost.push([gone[p], e.t, p]); delete gone[p]; }
-    if (m?.[2] === "lost") gone[m[1]] = e.t;
-    // without the grid there is no "low phase" either: when it comes back, a phase that is low again gets its own event
-    if (c === "grid_lost") { for (const p of "RST") end("ph" + p, e.t, "low"); begin("grid", e.t); } else if (c === "grid_back") end("grid", e.t, "grid");
+  const end = (k, t, into) => {
+    if (open[k] != null && open[k] < t) iv[into].push([open[k], t]);
+    delete open[k];
+  };
+  const phase = (p, state, t) => {
+    if (state === "lost") gone[p] ??= t;
+    else if (gone[p] != null) {
+      if (gone[p] < t) lost.push([gone[p], t, p]);
+      delete gone[p];
+    }
+    if (state === "low" || state === "lost") begin("ph" + p, t);
+    else end("ph" + p, t, "low");
+  };
+  for (const e of seed.concat(evs.sort(eventAscending))) {
+    const c = e.code, m = /^phase_([RST])_(lost|low|high|ok)$/.exec(c);
+    if (c === "grid_lost") { for (const p of "RST") phase(p, "ok", e.t); begin("grid", e.t); }
+    else if (c === "grid_back") {
+      end("grid", e.t, "grid");
+      for (const p of gridBackDead(e)) phase(p, "lost", e.t);
+    }
     else if (c === "backup_on") begin("backup", e.t); else if (c === "backup_off") end("backup", e.t, "backup");
-    else if (m) { if (m[2] === "low" || m[2] === "lost") begin("ph" + m[1], e.t); else end("ph" + m[1], e.t, "low"); }   // "high" or "ok" ends a low spell
+    else if (m && open.grid == null) phase(m[1], m[2], e.t);
   }
   // close what is still open only if the live state agrees
-  const n = STATE ? now() : null;
-  if (open.grid != null && n && n.live === 0) iv.grid.push([open.grid, t1]);
-  if (open.backup != null && n && n.off) iv.backup.push([open.backup, t1]);
-  for (const p of "RST") if (open["ph" + p] != null && n && n.ph.find((q) => q.n === p)?.v < LIM().low + LIM().hyst) iv.low.push([open["ph" + p], t1]);
-  for (const p of "RST") if (gone[p] != null && n && n.ph.find((q) => q.n === p)?.v < LIM().dead) lost.push([gone[p], t1, p]);
+  const n = STATE ? now() : null, lim = LIM();
+  const gridSince = open.grid != null && n?.ph.every(({ v }) => Number.isFinite(v) && v < lim.dead) ? open.grid : null;
+  const backupSince = open.backup != null && n?.off ? open.backup : null;
+  if (gridSince != null) iv.grid.push([gridSince, t1]);
+  if (backupSince != null) iv.backup.push([backupSince, t1]);
+  for (const { n: p, v } of n?.ph || []) {
+    if (!Number.isFinite(v)) continue;
+    if (open["ph" + p] != null && v < lim.low + lim.hyst) iv.low.push([open["ph" + p], t1]);
+    if (gone[p] != null && v < lim.dead) lost.push([gone[p], t1, p]);
+  }
   const sws = evs.filter((e) => e.code === "backup_on" || e.code === "backup_off").map((e) => e.t);
-  OUT = { iv, lost, sws, d0, t1, backupSince: open.backup != null && n?.off ? open.backup : null, gridSince: open.grid != null && n?.live === 0 ? open.grid : null };
+  OUT = { iv, lost, sws, d0, t1, backupSince, gridSince };
   if (VIEW === "outages") renderOutages(); else if (VIEW === "now" && STATE) renderDay(now());
 }
 function clipSum(list, a, b) { let s = 0; for (const [x, y] of list) s += Math.max(0, Math.min(y, b) - Math.max(x, a)); return s; }
@@ -1407,22 +1458,28 @@ function chart(srs, hist, unit, t0, t1, evs, o = {}) {
 // ---------- events ----------
 const EV_FILTERS = [[T("Усі"), null], [T("Мережа"), "grid,phase,backup,current"], [T("Аварії"), "fault,warning,bms"], [T("Режим"), "mode"], [T("Налаштування"), "setting,auto"], [T("Зв'язок"), "link,system,info"], [T("Батарея"), "soc"]];
 const SEV = { fault: [T("Аварія"), "bad"], warn: [T("Попередження"), "warn"], grid: [T("Мережа"), "grid"] };
-let evFilter = null, evShown = 120, CODES = {}, lastEv = 0, lastAl = 0;
+let evFilter = null, evExtended = false, CODES = {}, lastEv = 0, lastAl = 0;
 api("/api/codes").then((r) => { for (const c of r.codes) CODES[c.code] = c; if (VIEW === "alarms") { renderRef(); loadAlarms(); } if (STATE) render(); }).catch(() => {});
 // a clickable non-button element: reachable and usable from the keyboard too
 function clickable(el, fn) { el.onclick = fn; el.tabIndex = 0; el.setAttribute("role", "button"); return el; }
 document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.getAttribute?.("role") === "button" && e.target.tagName !== "BUTTON") { e.preventDefault(); e.target.dispatchEvent(new MouseEvent("click", { bubbles: true })); } });
 const codeOf = (e) => (/^[EW]\d{3}$/.test(e.code || "") ? CODES[e.code] : null);
 
-async function loadEvents() {
+async function loadEvents(previous = null) {
   lastEv = Date.now();
-  $("#evFilters").replaceChildren(...EV_FILTERS.map(([l, k]) => h("button", { class: "chip" + (k === evFilter ? " on" : ""), type: "button", "aria-pressed": String(k === evFilter), onclick: () => { evFilter = k; evShown = 120; loadEvents(); } }, l)));
+  if (!previous) {
+    evExtended = false;
+    $("#evFilters").replaceChildren(...EV_FILTERS.map(([l, k]) => h("button", { class: "chip" + (k === evFilter ? " on" : ""), type: "button", "aria-pressed": String(k === evFilter), onclick: () => { evFilter = k; loadEvents(); } }, l)));
+    loadEvSum().catch(() => {});
+  }
   const list = $("#evList"), my = seqNext("events");
-  loadEvSum().catch(() => {});
+  const to = Date.now() / 1000, query = previous?.query ?? { from: to - 30 * 86400, to, kinds: evFilter || "" };
+  const size = previous ? 300 : 120;
   try {
-    const got = await api(`/api/events?from=${Date.now() / 1000 - 30 * 86400}${evFilter ? "&kinds=" + evFilter : ""}&limit=${evShown + 1}`);
+    const got = await eventPage(query, size + 1, previous?.rows.at(-1));
     if (!seqIs("events", my)) return;
-    const evs = got.slice(0, evShown);
+    if (previous) evExtended = true;
+    const evs = (previous?.rows || []).concat(got.slice(0, size));
     if (!evs.length) { list.replaceChildren(h("div", { class: "empty" }, T("Подій немає"))); return; }
     const row = (e) => {
       const c = codeOf(e), on = e.data?.state !== "off";
@@ -1448,37 +1505,63 @@ async function loadEvents() {
       }
       card.append(row(e)); i++;
     }
-    if (got.length > evShown) out.push(h("button", { class: "chip more-ev", onclick: () => { evShown += 300; loadEvents(); } }, T("Показати старіші події")));
+    if (got.length > size) {
+      const more = h("button", { class: "chip more-ev", type: "button", onclick: async () => {
+        if (query.kinds !== (evFilter || "")) return;
+        more.disabled = true;
+        try { await loadEvents({ query, rows: evs }); } finally { more.disabled = false; }
+      } }, T("Показати старіші події"));
+      out.push(more);
+    }
     list.replaceChildren(...out);
-  } catch { if (seqIs("events", my)) list.replaceChildren(h("div", { class: "empty" }, T("Не вдалося завантажити події"))); }
+  } catch {
+    if (!seqIs("events", my)) return;
+    const error = h("div", { class: "empty ev-error", role: "status" }, T("Не вдалося завантажити події"));
+    if (previous) {
+      list.querySelector(".ev-error")?.remove();
+      list.append(error);
+    } else list.replaceChildren(error);
+  }
 }
 // 30 days at a glance: how many events of each kind, today and per day; a row sets the journal filter
 const EV_CAT = [[T("Мережа"), "grid,phase,backup,current", "var(--eps)", "grid,phase,backup,current"], [T("Аварії"), "fault,warning,bms", "var(--bad)", "fault,warning,bms"],
   [T("Режим"), "mode", "var(--mode)", "mode"], [T("Налаштування"), "setting,auto", "var(--acc)", "setting,auto"], [T("Зв'язок"), "link,system,info", "var(--mut)", "link,system,info"], [T("Батарея"), "soc", "var(--bat)", "soc"]];
+const EV_SUM_DAYS = 14;
 let EVALL = null, EVALL_T = 0;
 async function loadEvSum() {
-  if (!EVALL || Date.now() - EVALL_T > 60000) { EVALL = await api(`/api/events?from=${Date.now() / 1000 - 30 * 86400}&limit=8000`); EVALL_T = Date.now(); }
+  const to = Date.now() / 1000;
+  if (!EVALL || EVALL.days.at(-1) !== dayStart(to) || Date.now() - EVALL_T > 60000) {
+    const my = seqNext("event-summary");
+    const days = Array.from({ length: EV_SUM_DAYS }, (_, i) => dayStart(to, EV_SUM_DAYS - 1 - i));
+    const params = new URLSearchParams({ from: to - 30 * 86400, to, days: days.join(",") });
+    const rows = await api("/api/events/summary?" + params);
+    if (!seqIs("event-summary", my)) return;
+    EVALL = { rows, days };
+    EVALL_T = Date.now();
+  }
   renderEvSum();
 }
 function renderEvSum() {
-  const box = $("#evSum"), D = 14, d0 = new Date().setHours(0, 0, 0, 0) / 1000;
+  if (!EVALL) return;
+  const box = $("#evSum"), D = EV_SUM_DAYS;
   const cat = {}; EV_CAT.forEach(([, ks], i) => ks.split(",").forEach((k) => (cat[k] ??= i)));
   const all = EV_CAT.map(() => 0), today = EV_CAT.map(() => 0), per = Array.from({ length: D }, () => EV_CAT.map(() => 0));
-  for (const e of EVALL || []) {
-    const c = cat[e.kind]; if (c == null) continue;
-    all[c]++; if (e.t >= d0) today[c]++;
-    const ago = e.t >= d0 ? 0 : Math.ceil((d0 - e.t) / 86400); if (ago < D) per[D - 1 - ago][c]++;
+  for (const { kind, day, count } of EVALL.rows) {
+    const c = cat[kind]; if (c == null) continue;
+    all[c] += count;
+    if (day === D - 1) today[c] += count;
+    if (day != null) per[day][c] += count;
   }
   const total = all.reduce((a, b) => a + b, 0), top = Math.max(1, ...all);
   const rows = EV_CAT.map(([l, , c, f], i) => clickable(h("div", { class: "es" + (evFilter === f ? " on" : ""), style: `--c:${c}` },
     h("i"), h("span", {}, l), h("b", {}, nf(today[i])), h("em", {}, nf(all[i])), h("u", { style: `width:${(all[i] / top) * 100}%` })),
-    () => { evFilter = evFilter === f ? null : f; evShown = 120; loadEvents(); }));
+    () => { evFilter = evFilter === f ? null : f; loadEvents(); }));
   // per-day stacked bars
   const W = Math.max(240, box.clientWidth || 320), H = 96, bw = W / D, mx = Math.max(1, ...per.map((d) => d.reduce((a, b) => a + b, 0)));
   const svg = s("svg", { viewBox: `0 0 ${W} ${H + 16}`, class: "es-bars", "aria-hidden": "true" });
   per.forEach((d, i) => {
     let y = H; const g = s("g");
-    const day = new Date((d0 - (D - 1 - i) * 86400) * 1000);
+    const day = new Date(EVALL.days[i] * 1000);
     g.append(s("title", {}, `${day.toLocaleDateString(LOCALE, { weekday: "short", day: "numeric", month: "short" })}: ` + EV_CAT.map(([l], c) => d[c] ? `${l} ${d[c]}` : "").filter(Boolean).join(", ")));
     d.forEach((v, c) => { if (!v) return; const hh = Math.max(1.5, (v / mx) * (H - 4)); y -= hh; g.append(s("rect", { x: i * bw + 2, y, width: bw - 4, height: hh, fill: EV_CAT[c][2], rx: 1.5 })); });
     if (i === 0 || i === D - 1 || i === D - 8) g.append(s("text", { x: i * bw + bw / 2, y: H + 13, class: "tick", "text-anchor": i === 0 ? "start" : i === D - 1 ? "end" : "middle" },
@@ -1531,7 +1614,7 @@ async function loadAlarms() {
       h("div", {}, h("span", {}, T("Код попередження BMS")), h("b", {}, String(V("bms_warning") ?? "—")))),
     h("p", { class: "hint" }, T("Коди BMS задає виробник батареї; 0 — без проблем.")));
   // history: pair on/off per code
-  const asc = [...evs].sort((a, b) => a.t - b.t), open = {}, by = {};
+  const asc = [...evs].sort(eventAscending), open = {}, by = {};
   for (const e of asc) {
     if (!/^[EW]\d{3}$/.test(e.code || "")) continue;
     const g = (by[e.code] ??= { code: e.code, list: [] });
@@ -1902,7 +1985,8 @@ function renderJournal() {
   if (!rows.length) { box.replaceChildren(h("p", { class: "hint" }, T("Звідси ще нічого не змінювали."))); return; }
   box.replaceChildren(...rows.slice(0, 12).map((g) => {
     const b = g.undo ? h("button", { class: "btn ghost", type: "button", onclick: () => { if (!canWrite()) { say(T("Щоб повернути попередні значення, введіть пароль угорі сторінки."), true); scrollTo({ top: 0, behavior: "smooth" }); return; } if (confirm(T("Повернути попередні значення?\n\n") + g.texts.map(cText).join("\n"))) act("/api/control/undo", { batch: g.batch }).then((ok) => ok && say(T("Попередні значення повернуто"))); } }, T("Повернути")) : null;
-    return h("div", { class: "cj" }, h("time", {}, dt(g.t).slice(0, -3)), h("div", { class: g.ok ? null : "bad" }, ...g.texts.map((t) => h("p", {}, cText(t))), g.undone || g.back || g.source === "auto" ? h("small", {}, g.undone ? T("потім повернуто") : g.back ? T("повернення попередніх значень") : T("автоматика")) : null), b);
+    const partial = g.partial ? h("p", { class: "bad" }, T("Повернення не завершено. Перевірте") + " " + g.remaining.map(a => "H" + a).join(", ")) : null;
+    return h("div", { class: "cj" }, h("time", {}, dt(g.t).slice(0, -3)), h("div", { class: g.ok ? null : "bad" }, ...g.texts.map((t) => h("p", {}, cText(t))), partial, g.undone || g.back || g.source === "auto" ? h("small", {}, g.undone ? T("потім повернуто") : g.back ? T("повернення попередніх значень") : T("автоматика")) : null), b);
   }));
 }
 // ---------- device: the inverter and the link to it ----------
@@ -1961,7 +2045,7 @@ async function loadAccess() {
 }
 // ---------- notifications and the current at the main breaker ----------
 // amps drawn from the grid on a phase, from power and voltage; the gateway warns with the same numbers (luxlocal\\current.py)
-const gridAmps = (p) => { const v = V("grid_v_" + p); return v > 50 ? Math.max(V("import_w_" + p) || 0, V("export_w_" + p) || 0) / v : null; };
+const gridAmps = (p) => { const v = V("grid_v_" + p); return v > 50 && !loadStale() ? Math.max(V("import_w_" + p) || 0, V("export_w_" + p) || 0) / v : null; };
 function currentWarn() {
   const lim = STATE?.breaker_a; if (!lim) return null;
   const w = ["r", "s", "t"].map((p) => [p.toUpperCase(), gridAmps(p)]).filter(([, a]) => a >= lim * 0.9).sort((a, b) => b[1] - a[1])[0];
@@ -2154,7 +2238,7 @@ function render() {
   else if (VIEW === "control") tickControl();
   else if (VIEW === "all") renderAll();
   else if (VIEW === "charts" && !chartAt && Date.now() - lastChart > 60000 && range <= 86400) loadCharts();
-  else if (VIEW === "events" && Date.now() - lastEv > 60000 && scrollY < 120) loadEvents();
+  else if (VIEW === "events" && !evExtended && Date.now() - lastEv > 60000 && scrollY < 120) loadEvents();
   else if (VIEW === "alarms" && Date.now() - lastAl > 60000 && !$("#evErrors details[open]")) loadAlarms();   // never closes what is being read
 }
 let ES = null;

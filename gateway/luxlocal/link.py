@@ -103,12 +103,17 @@ class DongleLink:
             raise LinkError(f"bad block {space}{addr}+{count}: {len(words)} words")
         return words
 
-    async def write_single(self, addr: int, value: int) -> None:
+    guarded_send = True
+
+    async def write_single(self, addr: int, value: int, *, before_send=None) -> None:
         """One FC6 write. The library verifies that the ACK echoes our value; no resend on failure."""
         if self.dev is None:
             raise LinkError("not connected")
         async with self.lock:
-            await asyncio.wait_for(self.dev._write_holding_registers(addr, [value]), self.cfg.io_timeout * 2)
+            if before_send:
+                before_send()
+            async with asyncio.timeout(self.cfg.io_timeout * 2):
+                await self.dev._write_holding_registers(addr, [value])
 
 
 class ReplayLink:

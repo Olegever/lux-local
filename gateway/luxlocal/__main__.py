@@ -95,8 +95,18 @@ async def watch_stop(path: Path, gw, poll: float = 1.0):
             return
 
 
+def refuse(e: Exception):
+    """Does not start. The reason goes to the log: the scheduled task has no console to show it in."""
+    logging.critical("not started: %s", e)
+    sys.exit(1)
+
+
 async def main(args):
-    cfg = config.load()
+    try:
+        cfg = config.load()
+    except (ValueError, OSError) as e:        # also broken JSON
+        setup_logging(config.APP / "data" / "luxlocal.log")
+        refuse(ValueError(f"config.json: {e}"))
     if args.sim:
         cfg.db_path = str(config.APP / "data" / "sim.db")
     if args.demo:
@@ -117,7 +127,10 @@ async def main(args):
     else:
         store = Store(cfg.db_path)
         link = ReplayLink(cfg, config.APP / "data" / "lan.db", speed=args.speed) if args.sim else DongleLink(cfg)
-    gw = Gateway(cfg, link, store)
+    try:
+        gw = Gateway(cfg, link, store)
+    except ValueError as e:                   # the database of another inverter
+        refuse(e)
     if sys.platform != "win32":           # docker stop, systemd: leave as cleanly as on Ctrl+C
         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, gw.stop)
     # the simulator and the demo never message a phone and never touch the real keys

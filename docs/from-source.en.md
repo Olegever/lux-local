@@ -53,4 +53,6 @@ Texts in the code are Ukrainian. The English ones are in [`web/lang/en.json`](..
 
 The register map was checked only on a TriP2-LB-3P 15K. The gateway recognises another inverter by itself, stores its data and shows raw registers, not guessed numbers. Writing to such an inverter is always blocked.
 
+One database keeps the history of one inverter. For another inverter make a new empty folder and name it in `LUXLOCAL_HOME`; a new dongle address does not need this.
+
 To get a model added, download the file for the developers on the raw registers page and attach it to an issue; it has no serial number. A new model is added as a map in `gateway/luxlocal/maps` and a line in [`models.py`](../gateway/luxlocal/models.py).

@@ -553,6 +553,8 @@
   "Попередні значення повернуто": "Previous values restored",
   "Повернути": "Undo",
   "потім повернуто": "undone later",
+  "Повернення не завершено. Перевірте": "Undo incomplete. Check",
+  "Частина даних давно не оновлювалася": "Some data has not been updated for a while",
   "повернення попередніх значень": "previous values restored",
   "автоматика": "automation",
   "Внутрішній датчик": "Internal sensor",
@@ -775,6 +777,7 @@
   "Струм батареї": "Battery current"
  },
  "gateway": {
+  "Інвертор не підтвердив автоматичну зміну. Перевірте налаштування заряду": "The inverter did not confirm the automatic change. Check the charging settings",
   "Донгл знайдено за новою адресою {0}": "The dongle was found at a new address: {0}",
   "Порт {0} уже зайнятий. Можливо, демо вже працює; інший порт задає --port.": "Port {0} is already in use. The demo may be running already; use --port to choose another port.",
   "Введіть пароль.": "Enter the password.",
@@ -983,6 +986,8 @@
   "панелі ще мало працювали, щоб навчитися на них": "the panels have not worked long enough to learn from them",
   "панелі, схоже, під снігом": "the panels seem to be covered with snow",
   "Адреса донгла має вигляд 192.168.1.50.": "The dongle address looks like 192.168.1.50.",
+  "Для іншого серійного номера потрібен окремий каталог LUXLOCAL_HOME.": "Use a separate LUXLOCAL_HOME folder for another serial number.",
+  "Автоматичну команду скасовано": "Automatic command cancelled",
   "Це не адреса домашньої мережі.": "This is not a home network address.",
   "Серійний номер донгла має 10 латинських літер і цифр.": "The dongle serial number has 10 Latin letters and digits.",
   "Серійний номер інвертора має 10 латинських літер і цифр.": "The inverter serial number has 10 Latin letters and digits.",

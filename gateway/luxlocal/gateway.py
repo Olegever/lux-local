@@ -13,7 +13,7 @@ from . import backup, events, models
 from .automation import Automation
 from .current import CurrentWatch
 from .switches import SwitchTracker
-from .link import is_link_failure
+from .link import ReplayLink, is_link_failure
 from .store import Store
 
 log = logging.getLogger("luxlocal.gateway")
@@ -22,6 +22,16 @@ log = logging.getLogger("luxlocal.gateway")
 class Gateway:
     def __init__(self, cfg, link, store: Store):
         self.cfg, self.link, self.store = cfg, link, store
+        # A database is one device's history, including the undo log and automation.
+        self.owner = store.meta_get("inverter_serial")
+        # No serial yet (config.json lost or made anew): start, and the setup page accepts only the owner's inverter.
+        if self.owner and cfg.inverter_serial and self.owner != cfg.inverter_serial:
+            raise ValueError("Database belongs to another inverter. Use a separate LUXLOCAL_HOME.")
+        # Adopt an existing installation before the wizard can change its settings.
+        if not self.owner and cfg.inverter_serial and store.db.execute(
+                "SELECT EXISTS(SELECT 1 FROM frames) OR EXISTS(SELECT 1 FROM settings) "
+                "OR EXISTS(SELECT 1 FROM events)").fetchone()[0]:
+            self._bind_device(cfg.inverter_serial)
         self.words = {"input": {}, "holding": dict(store.settings_image())}
         self.word_time = {"input": {}, "holding": {}}
         self.prev_state = None          # last successful decoded input state (for events)
@@ -45,8 +55,6 @@ class Gateway:
         self._skip_until: dict = {}     # (space,addr) -> time: blocks the device refuses
         self._fails: dict = {}
         self._last_purge = 0.0
-        self._last_backup_check = 0.0
-        self._backup_task = None
         self._stop = asyncio.Event()
         self._wake = asyncio.Event()    # ends a pause early: stop, or new connection settings
         self._link_use = asyncio.Lock() # held while a cycle uses the link; the setup page takes it to try another one
@@ -59,24 +67,56 @@ class Gateway:
     def limits(self) -> dict:
         return events.limits(self.map.decode("holding", self.words["holding"]))
 
+    def _freshness(self, now):
+        """A fresh fast poll must not renew an older PV, load, BMS or settings block."""
+        cfg = self.cfg
+        ages, stale, expired = {}, [], set()
+        for space, blocks, period in (("input", cfg.input_blocks, cfg.full_period),
+                                      ("input", cfg.module_blocks, cfg.modules_period),
+                                      ("holding", cfg.holding_blocks, cfg.holding_period)):
+            for addr, count in blocks:
+                label = space[0].upper() + str(addr)
+                # A single setting read back after a write cannot refresh its whole block.
+                times = self.word_time[space]
+                stamp = min((times.get(i, 0) for i in range(addr, addr + count)), default=0)
+                age = now - stamp if stamp else None
+                ages[label] = round(age, 1) if age is not None else None
+                interval = cfg.fast_period if space == "input" and addr == cfg.input_blocks[0][0] else period
+                if age is not None and (age < -5 or age > max(2 * interval, 45)):
+                    stale.append(label)
+                    if space == "input":
+                        expired.update(range(addr, addr + count))
+        return ages, stale, expired
+
+    def power_stale(self, t) -> bool:
+        """The power of the phases comes from a slower block than their voltage and may be much older."""
+        expired = self._freshness(t)[2]
+        return any(a in expired for p in "rst" for k in (f"import_w_{p}", f"export_w_{p}") if k in self.map.by_key
+                   for a in self.map[k].addresses)
+
     def snapshot(self) -> dict:
-        key = (self.status["cycles"], self.status["link"])
+        now = time.time()
+        ages, stale, expired = self._freshness(now)
+        key = (self.status["cycles"], self.status["link"], tuple(stale))
         if self._snap[0] != key:
             m = self.map
             settings = m.decode("holding", self.words["holding"])
+            inputs = self.words["input"]
+            if expired and self.status["link"] == "online":
+                inputs = {a: v for a, v in inputs.items() if a not in expired}
             self._snap = (key, {
-                "t": max(self.word_time["input"].values(), default=None),
+                "t": self.word_time["input"].get(self.cfg.input_blocks[0][0]),
                 "status": dict(self.status),
                 "profile": self.profile,
                 "recognised": self.recognised,
-                "values": m.decode("input", self.words["input"]),
+                "values": m.decode("input", inputs),
                 "alarms": m.alarms(self.words["input"]),
                 "settings": settings,
                 "settings_t": max(self.word_time["holding"].values(), default=None),
                 "limits": events.limits(settings),
             })
-        now = time.time()
-        return {**self._snap[1], "now": now, "switches": self.switches.counts(now),
+        return {**self._snap[1], "now": now, "block_age_s": ages, "stale_blocks": stale,
+                "switches": self.switches.counts(now),
                 "breaker_a": self.notifier.breaker_a if self.notifier else None,
                 "demo": getattr(self.link, "demo", False)}         # the page says that the data is invented
 
@@ -132,6 +172,14 @@ class Gateway:
         self._snap = (None, None)
 
     # ---- connection settings (wizard.py) -----------------------------------
+    def _bind_device(self, serial):
+        if not serial or self.owner == serial:
+            return
+        if self.owner:
+            raise ValueError("Use a separate LUXLOCAL_HOME for another inverter")
+        self.store.meta_set("inverter_serial", serial)
+        self.owner = serial
+
     @property
     def needs_setup(self) -> bool:
         """The dongle's address or a serial number is missing. Never so for a replay or a demo link."""
@@ -153,6 +201,10 @@ class Gateway:
         if not held:
             async with self.link_free():
                 return await self.use_link(link, settings, ident, held=True)
+        if self.owner and self.owner != settings["inverter_serial"]:
+            raise ValueError("Use a separate LUXLOCAL_HOME for another inverter")
+        if link is not None:
+            self._bind_device(settings["inverter_serial"])
         if settings["inverter_serial"] != self.cfg.inverter_serial and self.cfg.inverter_serial:
             self.prev_state, self.prev_alarms = None, set()      # another inverter: no events from comparing the two
             for space in ("input", "holding"):
@@ -172,6 +224,18 @@ class Gateway:
 
     # ---- main loop ---------------------------------------------------------
     async def run(self):
+        if isinstance(self.link, ReplayLink) or getattr(self.link, "demo", False):
+            await self._poll()
+            return
+        backup_stop = asyncio.Event()
+        backup_task = asyncio.create_task(backup.run(self.store.path, backup_stop))
+        try:
+            await self._poll()
+        finally:
+            backup_stop.set()
+            await backup_task
+
+    async def _poll(self):
         backoff = 5.0
         while not self._stop.is_set():
             try:
@@ -222,6 +286,7 @@ class Gateway:
         self.proven = not getattr(self.link, "identify", False)
         try:
             await self.link.connect()
+            self._bind_device(self.cfg.inverter_serial)
         except Exception:
             self._lost += 1
             raise
@@ -349,26 +414,9 @@ class Gateway:
         if t - self._last_purge > 3600:
             self._last_purge = t
             self.store.purge(t, cfg.retention_days)
-        if t - self._last_backup_check > 600:
-            self._last_backup_check = t
-            self._maybe_backup()
         self._notify()
         if cfg.input_blocks[0][0] in input_blocks:
             self._fresh_t = t
-
-    def _maybe_backup(self):
-        if getattr(self.link, "demo", False):         # invented data, made anew at every start
-            return
-        if self._backup_task and not self._backup_task.done():
-            return
-        target = backup.due(self.store.path.parent / "backup")
-        if target:
-            async def run():
-                try:
-                    await asyncio.to_thread(backup.make, self.store.path, target)
-                except Exception:
-                    log.exception("backup failed")
-            self._backup_task = asyncio.create_task(run())
 
     def _event(self, t, kind, code, text, data=None):
         """Journal first; a notification must never get in the way of recording."""
@@ -395,8 +443,9 @@ class Gateway:
         ev = self.switches.update(t)
         if ev:
             self._event(t, *ev)
-        for ev in self.current.update(t, cur, self.notifier.breaker_a if self.notifier else None):
-            self._event(t, *ev)
+        if not self.power_stale(t):                   # old power says nothing about the current now
+            for ev in self.current.update(t, cur, self.notifier.breaker_a if self.notifier else None):
+                self._event(t, *ev)
         self.prev_state = cur
         if alarms is not None:
             self.prev_alarms = {a["code"] for a in alarms}

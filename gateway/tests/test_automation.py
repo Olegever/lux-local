@@ -27,8 +27,8 @@ class Bench(unittest.TestCase):
         self.addCleanup(p.stop)
         self.dir = Path(d.name)
 
-    def gateway(self, sim, allow=("ac_charge",), enabled=True):
-        cfg = Config(db_path=str(self.dir / "t.db"), writes_enabled=enabled, write_allow=list(allow), write_model="TriP2-LB-3P")
+    def gateway(self, sim, allow=("ac_charge",), enabled=True, db_name="t.db"):
+        cfg = Config(db_path=str(self.dir / db_name), writes_enabled=enabled, write_allow=list(allow), write_model="TriP2-LB-3P")
         st = Store(cfg.db_path)
         self.addCleanup(st.db.close)
         gw = Gateway(cfg, sim, st)
@@ -184,6 +184,57 @@ class LimiterTest(Bench):
             self.assertEqual(gw.automation.cfg["limiter"]["mode"], "advise")
         self.go(sim, body)
 
+    def test_disabling_while_waiting_for_the_write_lock_cancels_the_command(self):
+        sim = SimInverter(volts=240)
+        async def body(gw):
+            self.on(gw, max_kw=5)
+            started = asyncio.Event()
+            write_register = control.write_register
+
+            async def entering_write(*args, **kwargs):
+                started.set()
+                return await write_register(*args, **kwargs)
+
+            t = sim.now.timestamp()
+            values = gw.map.decode("input", gw.words["input"])
+            with mock.patch.object(control, "write_register", entering_write):
+                async with gw.write_lock:
+                    task = asyncio.create_task(gw.automation._limit(t, values))
+                    await asyncio.wait_for(started.wait(), 1)
+                    self.on(gw, "off", max_kw=5)
+                await task
+            self.assertEqual(sim.writes, [])
+            self.assertEqual(gw.automation.st["writes"], 0)
+        self.go(sim, body)
+
+    def test_disabling_during_a_fresh_read_cancels_even_after_reenabling(self):
+        for reenable in (False, True):
+            with self.subTest(reenable=reenable):
+                sim = SimInverter(volts=240)
+                async def body(gw):
+                    self.on(gw, max_kw=5)
+                    entered, proceed = asyncio.Event(), asyncio.Event()
+                    read = sim.read
+
+                    async def blocked_read(space, addr, count):
+                        if (space, addr, count) == ("holding", 66, 1):
+                            entered.set()
+                            await proceed.wait()
+                        return await read(space, addr, count)
+
+                    sim.read = blocked_read
+                    values = gw.map.decode("input", gw.words["input"])
+                    task = asyncio.create_task(gw.automation._limit(sim.now.timestamp(), values))
+                    await asyncio.wait_for(entered.wait(), 1)
+                    self.on(gw, "off", max_kw=5)
+                    if reenable:
+                        self.on(gw, max_kw=5)
+                    proceed.set()
+                    await task
+                    self.assertEqual(sim.writes, [])
+                    self.assertEqual(gw.automation.st["writes"], 0)
+                self.go(sim, body)
+
     def test_number_of_writes_a_day_is_limited(self):
         sim = SimInverter(volts=240, sag=0)
         async def body(gw):
@@ -283,6 +334,75 @@ class NightTest(Bench):
         self.assertTrue(40 < plan["target"] < 90, plan)
         self.assertEqual(asked, [(50, 30)])
         self.assertGreater(plan["over_kwh"], 1)
+
+    def test_night_write_checks_the_charge_mode_and_window_on_the_device(self):
+        changes = ((21, lambda word: word & ~(1 << 7)), (120, lambda word: word ^ (3 << 1)),
+                   (68, lambda word: word + 1), (69, lambda word: word + 1))
+
+        async def run():
+            for addr, change in changes:
+                with self.subTest(addr=addr):
+                    sim = SimInverter(volts=240)
+                    sim.now = datetime(2026, 12, 25, 22, 40)
+                    gw = self.gateway(sim, db_name=f"h{addr}.db")
+                    a = gw.automation
+                    a.update_settings({"night": {"mode": "auto", "sun": "none", "max_soc": 80}})
+                    # Saving settings reads the host clock. Poll again at the simulated time.
+                    t = await self.read(gw, sim)
+                    await a._night(t)
+                    await a._sun[1]
+                    sim.h[addr] = change(sim.h[addr])
+                    await a._night(t)
+                    self.assertEqual(sim.writes, [])
+                    self.assertFalse(a.st["plan"]["done"])
+                    self.assertEqual(a.st["writes"], 0)
+        asyncio.run(run())
+
+    def test_advice_and_preview_stay_when_the_inverter_does_not_charge_by_time(self):
+        for mode in ("advise", "auto"):
+            with self.subTest(mode=mode):
+                sim = SimInverter(volts=240)
+                sim.now = datetime(2026, 12, 25, 22, 40)
+                sim.h[120] &= ~(0b111 << 1)                      # AC charge type: off
+
+                async def run():
+                    gw = self.gateway(sim, db_name=f"{mode}.db")
+                    a = gw.automation
+                    a.update_settings({"night": {"mode": mode, "sun": "none", "max_soc": 80}})
+                    t = await self.read(gw, sim)
+                    await a._night(t)
+                    await a._sun[1]
+                    await a._night(t)
+                    self.assertEqual(a.st["plan"]["target"], 80)
+                    self.assertEqual((await a.preview())["target"], 80)
+                    self.assertEqual(self.codes(gw).count("advice_night"), mode == "advise")
+                    self.assertEqual(sim.writes, [])             # a target is written only for a charge by time
+                asyncio.run(run())
+
+    def test_plan_and_preview_recalculate_for_a_new_end_or_inverter(self):
+        sim = SimInverter(volts=240)
+        sim.now = datetime(2026, 12, 25, 22, 40)
+
+        async def run():
+            gw = self.gateway(sim)
+            t = await self.read(gw, sim)
+            a = gw.automation
+            a.update_settings({"night": {"mode": "advise", "sun": "none"}})
+            with mock.patch.object(a, "look_ahead", wraps=a.look_ahead) as look_ahead:
+                keys = []
+                for serial, end in (("TEST000001", 7), ("TEST000001", 8), ("TEST000002", 8)):
+                    gw.cfg.inverter_serial, sim.h[69] = serial, end
+                    await self.read(gw, sim)
+                    await a._night(t)
+                    await a._sun[1]
+                    await a._night(t)
+                    keys.append(a.st["plan"]["key"])
+                    self.assertEqual(a.st["plan"]["to"], f"{end:02d}:00")
+                    self.assertEqual((await a.preview())["to"], f"{end:02d}:00")
+                    await a.preview()
+                self.assertEqual(len(set(keys)), 3)
+                self.assertEqual(look_ahead.await_count, 6)
+        asyncio.run(run())
 
     def test_little_sun_charges_full(self):
         self.assertEqual(self.night("advise", sky=15)[1].automation.st["plan"]["target"], 100)

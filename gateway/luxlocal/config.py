@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from dataclasses import dataclass, field, fields
 from pathlib import Path
@@ -42,6 +43,33 @@ class Config:
     # H500-723 (weekly schedules) are NOT served by TriP2: the dongle answers with a copy of I0-39.
 
 
+def validate(cfg: Config) -> None:
+    for key in ("writes_enabled", "lan_enabled"):          # "false" in quotes would count as true
+        if type(getattr(cfg, key)) is not bool:
+            raise ValueError(f"{key} must be a JSON boolean")
+    if not isinstance(cfg.write_model, str) or not isinstance(cfg.write_allow, list) or any(
+            not isinstance(x, str) and not (type(x) is int and 0 <= x <= 65535) for x in cfg.write_allow):
+        raise ValueError("invalid write_model or write_allow")
+    for key in ("fast_period", "full_period", "modules_period", "holding_period", "io_timeout"):
+        n = getattr(cfg, key)
+        if type(n) not in (int, float) or not math.isfinite(n) or n <= 0:
+            raise ValueError(f"{key} must be positive and finite")
+    for key in ("http_port", "lan_port", "dongle_port"):
+        port = getattr(cfg, key)
+        if type(port) is not int or not 1 <= port <= 65535:
+            raise ValueError(f"invalid {key}")
+    if type(cfg.retention_days) is not int or cfg.retention_days < 1:
+        raise ValueError("invalid retention_days")
+    for key in ("input_blocks", "holding_blocks", "module_blocks"):
+        blocks = getattr(cfg, key)
+        if not isinstance(blocks, list) or (key == "input_blocks" and not blocks):
+            raise ValueError(f"invalid {key}")
+        for pair in blocks:
+            if not (isinstance(pair, list) and len(pair) == 2 and all(type(x) is int for x in pair)
+                    and pair[0] >= 0 and 1 <= pair[1] <= 125 and sum(pair) <= 65536):
+                raise ValueError(f"invalid {key} range")
+
+
 def load(path: Path = CONFIG_PATH) -> Config:
     cfg = Config()
     if path.exists():
@@ -52,6 +80,7 @@ def load(path: Path = CONFIG_PATH) -> Config:
                 setattr(cfg, k, v)
         if cfg.dongle_serial and "language" not in data:
             cfg.language = "uk"               # set up before there was a choice: the dashboard stays as its owner knows it
+    validate(cfg)
     return cfg
 
 

@@ -186,6 +186,17 @@ class Battery(unittest.TestCase):
         self.assertEqual(s.battery_share({T0 + h * s.HOUR: hour() for h in range(48)}, 20), 0.0)       # it only waits for an outage
         self.assertEqual(s.battery_share({}, 20), 1.0)
 
+    def test_battery_share_includes_hours_supplied_by_the_grid(self):
+        hours = {h: hour(load=1000, soc=80, dis=1000 if h == 0 else 0) for h in range(24)}
+        self.assertAlmostEqual(s.battery_share(hours, 20), 1 / 24)
+
+    def test_battery_share_needs_evidence_the_battery_only_provides_backup(self):
+        hours = {h: hour(load=1000, soc=80) for h in range(23)}
+        hours[23] = hour(load=1000, soc=25)  # at the reserve, the battery cannot cover the load
+        self.assertEqual(s.battery_share(hours, 20), 1.0)
+        hours[23] = hour(load=1000, soc=80)
+        self.assertEqual(s.battery_share(hours, 20), 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()
