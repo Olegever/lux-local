@@ -36,6 +36,43 @@ def is_link_failure(e: BaseException) -> bool:
     return False
 
 
+CLOSE_WAIT = 2.0                      # s for a polite TLS goodbye; a healthy dongle answers at once
+
+
+def one_session(base):
+    """The library's transport, but never with two TCP connections to the dongle's single slot.
+
+    A dongle that went silent does not answer the TLS goodbye. asyncio then keeps the old TCP connection open for
+    30 s, while the library has already forgotten it and the gateway dials again after 5 s.
+    """
+    class OneSession(base):
+        _opened = None
+
+        def drop(self):
+            """Close the TCP connection now, whether or not the dongle has said goodbye."""
+            transport, self._opened = self._opened, None
+            if transport is not None:
+                transport.abort()
+
+        async def _open_connection(self, ssl_context):
+            if self._opened is not None:          # the library reconnects by itself after a broken frame
+                self.drop()
+                await asyncio.sleep(0.1)          # let the old connection really close first
+            reader, writer = await super()._open_connection(ssl_context)
+            self._opened = writer.transport
+            return reader, writer
+    return OneSession
+
+
+async def hang_up(dev):
+    try:
+        await asyncio.wait_for(dev.disconnect(), CLOSE_WAIT)
+    except Exception:
+        pass
+    finally:
+        dev.drop()
+
+
 class DongleLink:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -55,10 +92,10 @@ class DongleLink:
         from pylxpweb.devices.inverters._features import InverterFamily
         from pylxpweb.transports.dongle import DongleTransport
         await self.close()
-        dev = DongleTransport(host=self.cfg.dongle_host, port=self.cfg.dongle_port,
-                              dongle_serial=self.cfg.dongle_serial, inverter_serial=self.cfg.inverter_serial,
-                              inverter_family=InverterFamily.LXP, use_ssl=True,
-                              timeout=self.cfg.io_timeout, connection_retries=1)
+        dev = one_session(DongleTransport)(host=self.cfg.dongle_host, port=self.cfg.dongle_port,
+                                           dongle_serial=self.cfg.dongle_serial, inverter_serial=self.cfg.inverter_serial,
+                                           inverter_family=InverterFamily.LXP, use_ssl=True,
+                                           timeout=self.cfg.io_timeout, connection_retries=1)
         dev.split_phase = False
         try:
             async with asyncio.timeout(self.cfg.io_timeout * 3):
@@ -68,10 +105,7 @@ class DongleLink:
                 raise LinkError(f"inverter serial mismatch: {sn!r}")
         except BaseException:
             # release the half-open connection, or the library keeps sharing the stale socket
-            try:
-                await asyncio.wait_for(dev.disconnect(), 5)
-            except Exception:
-                pass
+            await hang_up(dev)
             raise
         self.dev, self.verified = dev, True
         log.info("connected to %s, serial verified", self.cfg.dongle_host)
@@ -79,10 +113,7 @@ class DongleLink:
     async def close(self):
         dev, self.dev, self.verified = self.dev, None, False
         if dev is not None:
-            try:
-                await asyncio.wait_for(dev.disconnect(), 5)
-            except Exception:
-                pass
+            await hang_up(dev)
 
     @property
     def connected(self) -> bool:
