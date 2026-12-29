@@ -161,7 +161,9 @@ class Limiter:
 
 # ---- the night charge -------------------------------------------------------------
 LEAD = timedelta(minutes=30)
-AC_ENABLE, AC_TYPE = (21, 1 << 7, 1 << 7), (120, 0b111 << 1, 1 << 1)
+AC_ENABLE, AC_TYPE = (21, 1 << 7, 1 << 7), (120, 0b111 << 1)
+# 1 is "by time"; 0 sets no condition, and the inverter then charges in its window all the same (seen on a TriP2 night after night)
+BY_WINDOW = (0, 1)
 NIGHT_START, NIGHT_END = 68, 69
 
 
@@ -328,7 +330,7 @@ class Automation:
                 "limiter_mode": self.mode("limiter"), "night_mode": self.mode("night"),
                 "plan": {k: v for k, v in plan.items() if k != "key"} if plan else None,
                 "window": [x.strftime("%H:%M") for x in win] if win else None, "charge_on": st.get("h21_b7_ac_charge_enable"),
-                "by_time": st.get("h120_b1_ac_charge_type") == 1, "battery_kwh": self._battery_kwh()}
+                "by_time": st.get("h120_b1_ac_charge_type") in BY_WINDOW, "battery_kwh": self._battery_kwh()}
 
     # ---- helpers ---------------------------------------------------------------
     def _event(self, t, code, text, data=None):
@@ -612,12 +614,16 @@ class Automation:
             return None
         start, end = win
         key = f"{self.gw.cfg.inverter_serial}/{self.gw.profile}/{start.isoformat()}/{end.isoformat()}"
-        return key, win, (AC_ENABLE, AC_TYPE, (NIGHT_START, 0xFFFF, words[NIGHT_START]), (NIGHT_END, 0xFFFF, words[NIGHT_END]))
+        # the type must still be the one the plan was made for
+        kind = (*AC_TYPE, words.get(AC_TYPE[0], 0) & AC_TYPE[1])
+        return key, win, (AC_ENABLE, kind, (NIGHT_START, 0xFFFF, words[NIGHT_START]), (NIGHT_END, 0xFFFF, words[NIGHT_END]))
 
     def _charges_by_time(self) -> bool:
         """Only then a target may be written. Advice and the look ahead do not need it: the page says what to switch on."""
         words, seen = self.gw.words["holding"], self.gw.word_time["holding"]
-        return all(a in words and a in seen and words[a] & mask == required for a, mask, required in (AC_ENABLE, AC_TYPE))
+        if any(a not in words or a not in seen for a in (AC_ENABLE[0], AC_TYPE[0])):
+            return False
+        return words[AC_ENABLE[0]] & AC_ENABLE[1] == AC_ENABLE[2] and (words[AC_TYPE[0]] & AC_TYPE[1]) >> 1 in BY_WINDOW
 
     async def _night(self, t: float):
         cfg, words, now = self.cfg["night"], self.gw.words["holding"], self.inverter_now()
