@@ -17,6 +17,8 @@ class SimInverter:
         self.volts, self.sag, self.load_w, self.soc = volts, sag, load_w, soc      # sag: volts lost on each phase per kW of charge
         self.now = datetime.now()
         self.connected, self.keep, self.writes = True, True, []       # keep=False: takes a write and forgets it
+        self.lose = None                              # "ack": the value is taken, its answer is lost; "link": and nothing can be read right after
+        self.deaf = 0                                 # that many reads fail
         self.charging = True
         self.h = {a: 0 for a in range(367)}
         self.h.update({21: FLAGS, 25: 1850, 26: 2640, 64: 120, 65: 120, 66: round(power_kw * 10), 67: 100, 68: hm(window[0]), 69: hm(window[1]),
@@ -49,6 +51,9 @@ class SimInverter:
         self.connected = False
 
     async def read(self, space, addr, count):
+        if self.deaf:
+            self.deaf -= 1
+            raise TimeoutError
         n = self.now
         self.h.update({12: n.year - 2000 | n.month << 8, 13: n.day | n.hour << 8, 14: n.minute | n.second << 8})
         src = self._input() if space == "input" else self.h
@@ -60,3 +65,6 @@ class SimInverter:
         self.writes.append((addr, value))
         if self.keep:
             self.h[addr] = value
+        if self.lose:
+            self.deaf = int(self.lose == "link")
+            raise TimeoutError

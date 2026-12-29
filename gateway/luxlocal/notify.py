@@ -111,6 +111,8 @@ def compose(kind: str, code: str, text: str, data: dict | None, v: dict, setting
         return Message("alarms", f"{'Аварія' if fault else 'Попередження'}: {c['title']}", f"{code}. {c.get('action') or ''}".strip(), "alarm_" + code, fault)
     if kind == "auto" and code in ("stopped", "manual"):
         return Message("alarms", "Автоматику заряду зупинено", text, "auto", bool(data.get("urgent")))
+    if kind == "auto" and code == "not_returned":
+        return Message("alarms", "Перевірте налаштування заряду", text, "auto", True)
     if kind == "bms" and data.get("to"):
         return Message("alarms", "Батарея повідомляє про проблему", text, "alarm_" + code, code == "bms_fault")
     return None

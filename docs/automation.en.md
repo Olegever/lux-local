@@ -29,7 +29,17 @@ It works out by the hour how much the sun will give, how much the home will use 
 
 ## Safeguards
 
-If somebody else changes the charging power, or the inverter does not confirm a write, the automation switches to advice. It makes at most 60 writes a day. If the gateway stops, the inverter keeps the last power written.
+The automation only borrows these two settings. Before the first write it remembers what was there, and it puts that back:
+
+- when you switch it off or to advice;
+- when the night window ends (charge level H67);
+- when the gateway is stopped properly; after a crash or a forced stop, once it runs again and the change is no longer needed.
+
+If somebody else has changed the value in the meantime, it stays: the charge limit then switches to advice. If the inverter's answer gets lost, the gateway reads the register again and trusts what is really there. If the inverter did not take a change, or three writes in a row got no answer, the automation switches to advice and warns you.
+
+It makes at most 60 writes a day, 10 of them kept for the night charge; restoring the usual values is never held back by this limit. When the limit is reached, the event log says so.
+
+**While the gateway is not running, nothing can be restored.** After a crash, a power cut of the computer or a lost link the inverter keeps the last value written. So choose a "Minimum power" and an "At least to" with which the home gets through a night without the gateway.
 
 > Writing and automation have been tested only on a simulated inverter, not on a real one yet.
 

@@ -1,5 +1,5 @@
 """The charge automation against an inverter in memory (sim_inverter.py)."""
-import asyncio, math, sys, tempfile, unittest
+import asyncio, math, sqlite3, sys, tempfile, unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -253,8 +253,296 @@ class LimiterTest(Bench):
             self.on(gw)
             await self.run_for(gw, sim, 10)
             again = Automation(gw)
-            self.assertEqual((again.cfg, again.st["wrote"], again.st["writes"]), (gw.automation.cfg, sim.h[66], len(sim.writes)))
+            self.assertEqual((again.cfg, again.st["hold"]["limiter"]["set"], again.st["writes"]), (gw.automation.cfg, sim.h[66], len(sim.writes)))
         self.go(sim, body)
+
+
+class GivingBackTest(Bench):
+    """What the owner had in H66 and H67 comes back, whatever happens in between; what somebody else sets is left alone."""
+
+    def go(self, body, sim=None, **kw):
+        sim = sim or SimInverter(volts=222, sag=3)
+        async def run():
+            gw = self.gateway(sim, **kw)
+            await self.read(gw, sim)
+            await body(gw, sim)
+        asyncio.run(run())
+
+    def on(self, gw, mode="auto", **kw):
+        gw.automation.update_settings({"limiter": {**LIM, "mode": mode, **kw}})
+
+    def again(self, gw, sim):
+        """The gateway after a crash: only the database is left, nothing has been read yet."""
+        new = Gateway(gw.cfg, sim, gw.store)
+        new.notifier = gw.notifier
+        return new
+
+    def test_switched_off_or_to_advice(self):
+        for mode in ("off", "advise"):
+            with self.subTest(mode=mode):
+                async def body(gw, sim):
+                    self.on(gw)
+                    await self.run_for(gw, sim, 10)
+                    self.assertEqual((sim.h[66], gw.automation.public()["usual"]), (50, {"limiter": 8.0}))
+                    self.on(gw, mode)
+                    await self.run_for(gw, sim, 1)
+                    self.assertEqual((sim.h[66], gw.automation.st["hold"]), (80, {}))
+                    n = len(sim.writes)
+                    await self.run_for(gw, sim, 30)
+                    self.assertEqual(len(sim.writes), n)
+                    self.assertNotIn("manual", self.codes(gw))
+                self.go(body, db_name=f"{mode}.db")
+
+    def test_the_owners_value_is_the_one_from_before_the_automation(self):
+        async def body(gw, sim):
+            self.on(gw, max_kw=6)                               # 8 kW in the inverter, 6 kW allowed: lowered at once, then by the voltage
+            await self.run_for(gw, sim, 10)
+            self.assertLessEqual(sim.h[66], 50)
+            self.on(gw, max_kw=7)                               # other numbers do not make our value the owner's
+            await self.run_for(gw, sim, 5)
+            self.on(gw, "off")
+            await self.run_for(gw, sim, 1)
+            self.assertEqual(sim.h[66], 80)
+        self.go(body)
+
+    def test_lost_answer_is_a_success_when_the_value_is_there(self):
+        async def body(gw, sim):
+            sim.lose = "ack"
+            self.on(gw)
+            await self.run_for(gw, sim, 10)
+            self.assertEqual((gw.automation.cfg["limiter"]["mode"], sim.h[66], self.codes(gw)), ("auto", 50, ["mode_limiter"]))
+            self.on(gw, "off")
+            await self.run_for(gw, sim, 1)
+            self.assertEqual(sim.h[66], 80)
+        self.go(body)
+
+    def test_nothing_read_back_is_settled_by_the_next_reading(self):
+        async def body(gw, sim):
+            self.on(gw)
+            sim.lose = "link"
+            while not sim.writes:
+                await self.run_for(gw, sim, 1 / 12)
+            sim.lose = None
+            await self.run_for(gw, sim, 10)
+            self.assertEqual((gw.automation.cfg["limiter"]["mode"], sim.h[66]), ("auto", 50))
+            self.assertIn("confirmed", self.codes(gw))
+            self.assertNotIn("manual", self.codes(gw))
+            self.assertEqual(gw.automation.st["hold"]["limiter"]["usual"], 80)
+        self.go(body)
+
+    def test_three_unknown_results_in_a_row_stop_it_and_the_value_still_comes_back(self):
+        async def body(gw, sim):
+            self.on(gw)
+            await self.run_for(gw, sim, 1)
+            self.assertEqual(sim.h[66], 70)
+            sim.keep, sim.lose = False, "link"                  # writes do not arrive and nobody answers
+            await self.run_for(gw, sim, 10)
+            self.assertEqual((gw.automation.cfg["limiter"]["mode"], sim.h[66]), ("advise", 70))
+            self.assertIn("stopped", self.codes(gw))
+            sim.keep, sim.lose = True, None
+            await self.run_for(gw, sim, 70)
+            self.assertEqual((sim.h[66], gw.automation.st["hold"]), (80, {}))
+        self.go(body)
+
+    def test_an_inverter_that_refuses_is_not_bothered_all_day_and_the_owner_is_told(self):
+        async def body(gw, sim):
+            self.on(gw)
+            await self.run_for(gw, sim, 1)
+            n, sim.keep = len(sim.writes), False
+            self.on(gw, "off")
+            await self.run_for(gw, sim, 6 * 60)
+            self.assertLess(len(sim.writes) - n, 13)
+            told = [e for e in gw.store.events(0, 4e9, ["auto"]) if e["code"] == "not_returned"]
+            self.assertEqual(len(told), 1)
+            self.assertIn("8 кВт", told[0]["text"])
+        self.go(body)
+
+    def test_crash_right_after_the_write(self):
+        """The inverter has the new value, the gateway fell before it could note that."""
+        async def body(gw, sim):
+            self.on(gw)
+            class Crash(BaseException):
+                pass
+            write = sim.write_single
+            async def fall(addr, value):
+                await write(addr, value)
+                raise Crash
+            sim.write_single = fall
+            with self.assertRaises(Crash):
+                await self.run_for(gw, sim, 5)
+            sim.write_single = write
+            new = self.again(gw, sim)
+            await self.run_for(new, sim, 10)
+            self.assertEqual((new.automation.cfg["limiter"]["mode"], sim.h[66]), ("auto", 50))
+            self.assertNotIn("manual", self.codes(new))
+            self.on(new, "off")
+            await self.run_for(new, sim, 1)
+            self.assertEqual(sim.h[66], 80)
+        self.go(body)
+
+    def test_crash_right_before_the_write(self):
+        async def body(gw, sim):
+            self.on(gw)
+            class Crash(BaseException):
+                pass
+            async def fall(addr, value):
+                raise Crash
+            with mock.patch.object(sim, "write_single", fall), self.assertRaises(Crash):
+                await self.run_for(gw, sim, 5)
+            sim.volts = 240
+            new = self.again(gw, sim)
+            await self.run_for(new, sim, 20)
+            self.assertEqual((sim.writes, sim.h[66], new.automation.st["hold"]), ([], 80, {}))
+            self.assertNotIn("manual", self.codes(new))
+        self.go(body)
+
+    def test_database_that_cannot_be_written(self):
+        """Nothing is sent without the note of what was there; when it fails after the write, the value still comes back."""
+        async def body(gw, sim):
+            self.on(gw)
+            full = mock.Mock(side_effect=sqlite3.OperationalError("database or disk is full"))
+            with mock.patch.object(gw.store, "meta_set", full):
+                await self.run_for(gw, sim, 3)
+            self.assertEqual((sim.writes, gw.automation.st["hold"]), ([], {}))
+            write, broken = sim.write_single, []
+            async def fails_later(addr, value):
+                await write(addr, value)
+                for name in ("meta_set", "add_event", "update_settings"):
+                    broken.append(mock.patch.object(gw.store, name, full))
+                    broken[-1].start()
+            with mock.patch.object(sim, "write_single", fails_later):
+                while not sim.writes:
+                    await self.run_for(gw, sim, 1 / 12)
+            for p in broken:
+                p.stop()
+            await self.run_for(gw, sim, 10)
+            self.assertEqual((sim.h[66], gw.automation.cfg["limiter"]["mode"]), (50, "auto"))
+            new = self.again(gw, sim)
+            self.on(new, "off")
+            await self.run_for(new, sim, 1)
+            self.assertEqual(sim.h[66], 80)
+        self.go(body)
+
+    def test_a_hand_in_the_meantime_is_not_overwritten(self):
+        async def body(gw, sim):
+            self.on(gw)
+            await self.run_for(gw, sim, 10)
+            sim.h[66] = 35
+            self.on(gw, "off")
+            await self.run_for(gw, sim, 30)
+            self.assertEqual((sim.h[66], gw.automation.st["hold"]), (35, {}))
+            self.assertIn("kept", self.codes(gw))
+        self.go(body)
+
+    def test_permission_taken_away_in_the_config(self):
+        async def body(gw, sim):
+            self.on(gw)
+            await self.run_for(gw, sim, 10)
+            n, gw.cfg.writes_enabled = len(sim.writes), False
+            new = self.again(gw, sim)
+            await self.run_for(new, sim, 20)
+            self.assertEqual(len(sim.writes), n)                # never past the owner's ban, but they are told
+            self.assertIn("not_returned", self.codes(new))
+        self.go(body)
+
+    def test_clean_stop(self):
+        async def body(gw, sim):
+            self.on(gw)
+            await self.run_for(gw, sim, 10)
+            gw.stop()
+            await gw.run()
+            self.assertEqual((sim.h[66], sim.connected, gw.automation.st["hold"]), (80, False, {}))
+            self.assertEqual(gw.automation.cfg["limiter"]["mode"], "auto")          # it goes on after the start
+        self.go(body)
+
+    def test_clean_stop_with_a_dead_link_ends_in_time_and_the_next_start_gives_back(self):
+        async def body(gw, sim):
+            self.on(gw)
+            await self.run_for(gw, sim, 10)
+            read = sim.read
+            async def never(*a):
+                await asyncio.sleep(3600)
+            sim.read = never
+            gw.stop()
+            with mock.patch.object(Automation, "CLOSE_S", 0.05):
+                await asyncio.wait_for(gw.run(), 5)
+            sim.read, sim.connected = read, True
+            new = self.again(gw, sim)
+            self.assertEqual(new.automation.st["hold"]["limiter"]["usual"], 80)
+            new.automation.update_settings({"limiter": {"mode": "off"}})
+            await self.run_for(new, sim, 1)
+            self.assertEqual(sim.h[66], 80)
+        self.go(body)
+
+    def test_day_limit_is_told_and_does_not_hold_the_usual_value_back(self):
+        async def body(gw, sim):
+            a = gw.automation
+            self.on(gw)
+            await self.run_for(gw, sim, 1)
+            a.st["writes"] = a.MAX_WRITES - a.FOR_NIGHT
+            n = len(sim.writes)
+            await self.run_for(gw, sim, 10)
+            self.assertEqual((len(sim.writes), self.codes(gw).count("day_limit")), (n, 1))
+            a.st["writes"] = a.MAX_WRITES
+            self.on(gw, "off")
+            await self.run_for(gw, sim, 1)
+            self.assertEqual(sim.h[66], 80)
+        sim = SimInverter(volts=222, sag=3)
+        sim.now = sim.now.replace(hour=12, minute=0)
+        self.go(body, sim)
+
+    def test_pc_clock_set_back_does_not_silence_the_limiter(self):
+        async def body(gw, sim):
+            self.on(gw)
+            await self.run_for(gw, sim, 1)
+            self.assertEqual(sim.h[66], 70)
+            sim.now -= timedelta(hours=5)
+            await self.run_for(gw, sim, 6)
+            self.assertEqual(sim.h[66], 50)
+        self.go(body)
+
+    def test_night_level_comes_back_after_the_window(self):
+        for how in ("on", "restart", "hand", "off", "stop"):
+            with self.subTest(how=how):
+                sim = SimInverter(volts=240)
+                sim.now = datetime(2026, 12, 25, 22, 20)
+                async def body(gw, sim):
+                    gw.automation.update_settings({"night": {"mode": "auto", "sun": "none", "max_soc": 80}})
+                    await self.run_for(gw, sim, 20, step=20)
+                    self.assertEqual((sim.h[67], gw.automation.public()["usual"]), (80, {"night": 100}))
+                    if how == "stop":
+                        gw.stop()
+                        await gw.run()
+                        self.assertEqual(sim.h[67], 100)
+                        sim.connected = True
+                    if how in ("restart", "stop"):
+                        gw = self.again(gw, sim)
+                    if how == "hand":
+                        sim.h[67] = 90
+                    if how == "off":
+                        gw.automation.update_settings({"night": {"mode": "off"}})
+                        await self.run_for(gw, sim, 1)
+                        self.assertEqual(sim.h[67], 100)
+                        return
+                    await self.run_for(gw, sim, 8 * 60, step=30)                      # 06:40
+                    self.assertEqual(sim.h[67], 90 if how == "hand" else 80)
+                    await self.run_for(gw, sim, 40, step=30)                          # 07:20
+                    self.assertEqual((sim.h[67], gw.automation.st["hold"]), (90 if how == "hand" else 100, {}))
+                    await self.run_for(gw, sim, 16 * 60, step=30)                     # the next night starts from the owner's value again
+                    self.assertEqual((sim.h[67], gw.automation.st["hold"]["night"]["usual"]), (80, 90 if how == "hand" else 100))
+                self.go(body, sim, db_name=f"n-{how}.db")
+
+    def test_gateway_down_over_the_end_of_the_window(self):
+        sim = SimInverter(volts=240)
+        sim.now = datetime(2026, 12, 25, 22, 20)
+        async def body(gw, sim):
+            gw.automation.update_settings({"night": {"mode": "auto", "sun": "none", "max_soc": 80}})
+            await self.run_for(gw, sim, 20, step=20)
+            sim.now += timedelta(hours=14)
+            new = self.again(gw, sim)
+            await self.run_for(new, sim, 1)
+            self.assertEqual(sim.h[67], 100)
+        self.go(body, sim)
 
 
 class GatewayLoopTest(Bench):
