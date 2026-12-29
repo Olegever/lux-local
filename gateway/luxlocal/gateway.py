@@ -7,16 +7,38 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import shutil
+import sqlite3
 import time
+from collections import deque
 
 from . import backup, events, models
 from .automation import Automation
 from .current import CurrentWatch
 from .switches import SwitchTracker
 from .link import ReplayLink, is_link_failure
-from .store import Store
+from .notify import Message, dur
+from .store import Store, check_mark, is_damage, is_failure
 
 log = logging.getLogger("luxlocal.gateway")
+
+
+STORAGE_TELL_S = 60.0                 # a lock of a few seconds is not worth a message
+STORAGE_RETRY_S = 4.0                 # one attempt per cycle while the database cannot be written
+
+
+def storage_trouble(e: sqlite3.Error, folder) -> str:
+    """Why nothing is recorded, for the page and the journal."""
+    if is_damage(e):
+        return "базу даних пошкоджено, перезапустіть шлюз"
+    code = (getattr(e, "sqlite_errorcode", None) or 0) & 0xFF
+    if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+        return "базу даних зайняла інша програма"
+    try:
+        full = shutil.disk_usage(folder).free < 20 * 2 ** 20
+    except OSError:
+        full = False
+    return "диск заповнений" if full or code == sqlite3.SQLITE_FULL else "помилка диска"
 
 
 class Gateway:
@@ -24,6 +46,9 @@ class Gateway:
         self.cfg, self.link, self.store = cfg, link, store
         # A database is one device's history, including the undo log and automation.
         self.owner = store.meta_get("inverter_serial")
+        self.storage = None             # {"since", "error"} while the database cannot be written: the readings go on without it
+        self._storage_retry, self._storage_told = 0.0, False
+        self._unsaved: deque = deque(maxlen=1000)      # events that wait for the database
         # No serial yet (config.json lost or made anew): start, and the setup page accepts only the owner's inverter.
         if self.owner and cfg.inverter_serial and self.owner != cfg.inverter_serial:
             raise ValueError("Database belongs to another inverter. Use a separate LUXLOCAL_HOME.")
@@ -155,6 +180,69 @@ class Gateway:
         self._wake.set()
         self._notify("stop")            # wake the live streams so they end and the web server can shut down
 
+    # ---- the database may fail while the dongle is fine ----------------------
+    def _keep(self, save, *args):
+        """One write to the database. (True, result), or (False, None) when it cannot be written now.
+
+        A full disk must neither stop the readings nor look like a lost dongle.
+        """
+        if self.storage and time.monotonic() < self._storage_retry:
+            return False, None
+        try:
+            result = save(*args)
+        except sqlite3.Error as e:
+            if not is_failure(e):
+                raise
+            self._storage_failed(e)
+            return False, None
+        if self.storage:
+            self._storage_works()
+        return True, result
+
+    def _storage_failed(self, e):
+        now, text = time.time(), storage_trouble(e, self.store.path.parent)
+        self._storage_retry = time.monotonic() + STORAGE_RETRY_S
+        if self.storage is None or self.storage["error"] != text:
+            log.error("the database cannot be written, the readings go on without a record: %s: %s", type(e).__name__, e)
+            self.storage = {"since": self.storage["since"] if self.storage else now, "error": text}
+            self.status["storage"] = self.storage
+            if is_damage(e):
+                with contextlib.suppress(OSError):
+                    check_mark(self.store.path).touch()
+        if not self._storage_told and now - self.storage["since"] >= STORAGE_TELL_S:
+            self._storage_told = True
+            self._tell("Шлюз не записує історію", f"Причина: {text}. Поточні показники працюють.")
+
+    def _storage_works(self):
+        was, told = self.storage, self._storage_told
+        self.storage, self._storage_told = None, False
+        self.status["storage"] = None
+        lasted = time.time() - was["since"]
+        log.warning("the database is written again after %.0f s", lasted)
+        if lasted >= STORAGE_TELL_S:
+            self._unsaved.append((time.time(), "system", "storage_back", f"Історія не записувалася {dur(lasted)}: {was['error']}", None))
+        if told:
+            self._tell("Шлюз знову записує історію", f"Записів не було {dur(lasted)}.")
+
+    def _tell(self, title, body):
+        if self.notifier:
+            try:
+                self.notifier.push(Message("alarms", title, body, "storage"), time.time())
+            except Exception:
+                log.exception("notification")
+
+    def journal(self, t, kind, code, text, data=None):
+        """An event for the journal. It waits in memory while the database cannot be written."""
+        self._unsaved.append((t, kind, code, text, data))
+        self._flush()
+
+    def _flush(self):
+        while self._unsaved:
+            event = self._unsaved.popleft()
+            if not self._keep(self.store.add_event, *event)[0]:
+                self._unsaved.appendleft(event)
+                return
+
     # ---- model of the inverter (models.py) ---------------------------------
     def set_model(self, ident: dict | None = None):
         """Pick the register map. profile: a name from models.PROFILES, "raw", or None until the inverter has answered."""
@@ -177,8 +265,8 @@ class Gateway:
             return
         if self.owner:
             raise ValueError("Use a separate LUXLOCAL_HOME for another inverter")
-        self.store.meta_set("inverter_serial", serial)
         self.owner = serial
+        self._keep(self.store.meta_set, "inverter_serial", serial)      # not saved: adopted at the next start, see __init__
 
     @property
     def needs_setup(self) -> bool:
@@ -309,13 +397,13 @@ class Gateway:
             return
         t = self.store.clock.now()
         self.status.update(link=state, since=t, detail=detail)
-        self.store.link_event(t, state, detail)
+        self._keep(self.store.link_event, t, state, detail)
         if state in ("online", "error"):
             prev, self._stable_link = self._stable_link, state
             if state == "error" and prev != "error":
-                self.store.add_event(t, "link", "link_error", f"Зв'язок з донглом втрачено ({detail[:160]})")
+                self.journal(t, "link", "link_error", f"Зв'язок з донглом втрачено ({detail[:160]})")
             elif state == "online" and prev == "error":
-                self.store.add_event(t, "link", "link_online", "Зв'язок з донглом відновлено")
+                self.journal(t, "link", "link_online", "Зв'язок з донглом відновлено")
 
     async def _sleep(self, s):
         try:
@@ -349,7 +437,7 @@ class Gateway:
                 log.info("block %s%d refused (%s: %s), %d in a row", space, addr, type(e).__name__, str(e)[:160], n)
                 if n >= 3:                            # device doesn't serve it: retry hourly
                     self._skip_until[key] = time.monotonic() + 3600
-                    self.store.link_event(self.store.clock.now(), "block_skipped", f"{space}{addr}+{count}: {e}")
+                    self._keep(self.store.link_event, self.store.clock.now(), "block_skipped", f"{space}{addr}+{count}: {e}")
                 if self.link.connected is False:
                     raise
         return got
@@ -392,9 +480,9 @@ class Gateway:
             exp, act = self.store.clock.jump
             self.store.clock.jump = None
             self.store.no_purge_until = t + 86400
-            self.store.add_event(t, "system", "clock_jump", f"Годинник ПК стрибнув на {act - exp:+.0f} с; очищення історії призупинено на добу")
+            self.journal(t, "system", "clock_jump", f"Годинник ПК стрибнув на {act - exp:+.0f} с; очищення історії призупинено на добу")
         if input_blocks:
-            self.store.add_frames(t, "input", input_blocks)
+            self._keep(self.store.add_frames, t, "input", input_blocks)
             for a, ws in input_blocks.items():
                 for i, w in enumerate(ws):
                     self.words["input"][a + i] = w
@@ -406,7 +494,8 @@ class Gateway:
             if self._clock_addrs is None:
                 self._clock_addrs = {a for f in self.map.space("holding") if f.group == "clock" for a in f.addresses}
             # the inverter clock ticks every read: kept live in memory, not written to the settings history
-            changed = self.store.update_settings(t, {a: w for a, w in flat.items() if a not in self._clock_addrs})
+            # not saved now: the difference is found again at the next reading of the settings
+            changed = self._keep(self.store.update_settings, t, {a: w for a, w in flat.items() if a not in self._clock_addrs})[1] or {}
             self.words["holding"].update(flat)
             for a in flat:
                 self.word_time["holding"][a] = t
@@ -414,14 +503,15 @@ class Gateway:
         self.status.update(last_ok=t, cycles=self.status["cycles"] + 1)
         if t - self._last_purge > 3600:
             self._last_purge = t
-            self.store.purge(t, cfg.retention_days)
+            self._keep(self.store.purge, t, cfg.retention_days)
+        self._flush()
         self._notify()
         if cfg.input_blocks[0][0] in input_blocks:
             self._fresh_t = t
 
     def _event(self, t, kind, code, text, data=None):
         """Journal first; a notification must never get in the way of recording."""
-        self.store.add_event(t, kind, code, text, data)
+        self.journal(t, kind, code, text, data)
         if self.notifier:
             try:
                 self.notifier.on_event(t, kind, code, text, data, self.map.decode("input", self.words["input"]),
@@ -487,7 +577,7 @@ class Gateway:
         if first:   # registers seen for the first time ever: one summary event, not one per block
             if not getattr(self, "_baseline_logged", False):
                 self._baseline_logged = True
-                self.store.add_event(t, "setting", "baseline", "Перше зчитування налаштувань інвертора")
+                self.journal(t, "setting", "baseline", "Перше зчитування налаштувань інвертора")
             return
         by_addr = {}
         for f in self.map.space("holding"):
@@ -506,4 +596,4 @@ class Gateway:
                 if before != after:
                     names.append(f"{f.name_uk}: {before} → {after}")
             text = "; ".join(names) or f"H{a}: {old} → {new}"
-            self.store.add_event(t, "setting", f"H{a}", text, {"addr": a, "old": old, "new": new})
+            self.journal(t, "setting", f"H{a}", text, {"addr": a, "old": old, "new": new})

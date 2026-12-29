@@ -6,6 +6,7 @@ config.json
 *.db
 *.db-*
 *.log
+*.damaged-*
 .env
 
 # built or downloaded

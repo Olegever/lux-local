@@ -89,6 +89,8 @@ def blocked_on(gw, addr: int | None = None) -> str | None:
         return "для цієї моделі інвертора карту регістрів не перевірено, запис заборонено"
     if not gw.proven:
         return "інвертор ще не назвав свою модель після з'єднання"
+    if gw.storage:                                   # a change nobody could trace or take back
+        return "шлюз зараз не може вести журнал, запис заборонено"
     return blocked(gw.cfg, gw.map, addr)
 
 

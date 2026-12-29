@@ -21,13 +21,14 @@ import hmac
 import ipaddress
 import json
 import logging
-import os
 import secrets
 import socket
 import time
 import unicodedata
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from . import files
 
 log = logging.getLogger("luxlocal.auth")
 
@@ -137,6 +138,25 @@ def same_page(req) -> bool:
     return o is None or urlsplit(o).netloc.lower() == (req.headers.get("Host") or "").lower()
 
 
+def local_token(path: Path) -> str:
+    """The token for programs on this PC. An empty or damaged file gets a new one: an empty token would let any program in."""
+    try:
+        token = path.read_text(encoding="utf-8").strip()
+        if len(token) >= 16 and token.isascii() and token.isprintable():
+            return token
+        log.error("%s is damaged: a new token was made", path.name)
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError) as e:
+        log.error("%s cannot be read, a new token was made: %s", path.name, e)
+    token = secrets.token_urlsafe(24)
+    try:
+        files.write(path, token)
+    except OSError as e:
+        log.error("%s not saved, programs on this computer cannot use it: %s", path.name, e)
+    return token
+
+
 # ---- wrong passwords --------------------------------------------------------------
 class Limiter:
     def __init__(self, clock=time.monotonic):
@@ -242,11 +262,15 @@ class Auth:
             self._data = {"password": None, "sessions": {}}
 
     def _save(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self._data, indent=1), encoding="utf-8")
-        os.replace(tmp, self.path)
+        files.write(self.path, json.dumps(self._data, indent=1))
         self._mark = self._stat()
+
+    def _save_session(self):
+        """A full disk must not lock the owner out: the session then lives in memory, until the gateway restarts."""
+        try:
+            self._save()
+        except OSError as e:
+            log.error("%s not saved: %s", self.path.name, e)
 
     @property
     def configured(self) -> bool:
@@ -335,7 +359,7 @@ class Auth:
             s.pop(min(s, key=lambda k: s[k]["until"]))
         s[_sid(token)] = {"since": int(now), "until": int(now + (TRUSTED_S if trusted else SHORT_S)), "trusted": bool(trusted)}
         self._data["sessions"] = s
-        self._save()
+        self._save_session()
         return token
 
     def session(self, token: str | None) -> dict | None:
@@ -349,7 +373,7 @@ class Auth:
         if not s or not s["trusted"] or s["until"] - self.clock() > TRUSTED_S - RENEW_S:
             return False
         s["until"] = int(self.clock() + TRUSTED_S)
-        self._save()
+        self._save_session()
         return True
 
     def close(self, token: str | None, everywhere: bool = False):

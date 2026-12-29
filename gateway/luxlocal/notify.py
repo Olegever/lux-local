@@ -9,7 +9,6 @@ import asyncio
 import hashlib
 import json
 import logging
-import os
 import re
 import time
 from dataclasses import dataclass
@@ -17,7 +16,7 @@ from pathlib import Path
 
 import aiohttp
 
-from . import codes, i18n, webpush
+from . import codes, files, i18n, webpush
 
 log = logging.getLogger("luxlocal.notify")
 
@@ -124,17 +123,31 @@ def is_quiet(t: float) -> bool:
 
 
 def _write(path: Path, obj):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    files.write(path, json.dumps(obj, ensure_ascii=False, indent=1))
 
 
 def _read(path: Path) -> dict:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return files.read_object(path)
     except FileNotFoundError:
         return {}
+
+
+def _settings(saved: dict) -> dict:
+    rules = saved.get("rules") or {}
+    a = saved.get("breaker_a")
+    if not isinstance(rules, dict) or not (a is None or type(a) in (int, float)):
+        raise files.Damaged("unexpected contents")
+    return {"breaker_a": a, "quiet": bool(saved.get("quiet", False)),
+            "rules": {**DEFAULTS["rules"], **{k: bool(x) for k, x in rules.items() if k in RULES}}}
+
+
+def _phone_ok(p) -> bool:
+    try:
+        webpush.check_subscription({"endpoint": p["endpoint"], "keys": {"p256dh": p["p256dh"], "auth": p["auth"]}})
+        return isinstance(p["name"], str) and type(p["added"]) in (int, float)
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def sub_id(endpoint: str) -> str:
@@ -144,23 +157,59 @@ def sub_id(endpoint: str) -> str:
 class Notifier:
     def __init__(self, settings_path: Path, secrets_path: Path, enabled: bool = True):
         self.settings_path, self.secrets_path, self.enabled = Path(settings_path), Path(secrets_path), enabled
-        saved = _read(self.settings_path)
-        self.settings = {**DEFAULTS, **{k: saved[k] for k in DEFAULTS if k in saved}}
-        self.settings["rules"] = {**DEFAULTS["rules"], **{k: bool(x) for k, x in (saved.get("rules") or {}).items() if k in RULES}}
-        sec = _read(self.secrets_path)
-        if not sec.get("key"):
-            sec = {"key": webpush.new_key_pem(), "phones": {}}
-            if enabled:
-                _write(self.secrets_path, sec)
-        self._sec = sec
-        self.key = webpush.load_key(sec["key"])
-        self.phones: dict[str, dict] = sec.setdefault("phones", {})
+        self.damage: list[str] = []                   # texts for the journal: which files were damaged and what that means
+        self.settings = self._load_settings()
+        self._sec, self.key = self._load_secrets()
+        self.phones: dict[str, dict] = self._sec["phones"]
         self._since: dict[str, float] = {}
         self._sent: dict[str, float] = {}
         self._last_on: dict[str, str] = {}
         self._muted: set[str] = set()                 # tags whose "on" was held back: their "off" is not sent either
         self._tasks: set[asyncio.Task] = set()
         self._link_told = False
+
+    # ---- files: notifications are not worth a gateway that does not start ----------
+    def _load_settings(self) -> dict:
+        try:
+            return _settings(_read(self.settings_path))
+        except files.Damaged as e:
+            if self.enabled:
+                files.try_set_aside(self.settings_path, e)
+            self.damage.append(f"Файл {self.settings_path.name} був пошкоджений. Перевірте налаштування сповіщень: вони повернулися до початкових")
+        except OSError as e:
+            log.error("%s cannot be read: %s", self.settings_path.name, e)
+        return _settings({})
+
+    def _load_secrets(self) -> tuple[dict, object]:
+        save = self.enabled
+        try:
+            sec = _read(self.secrets_path)
+            if sec.get("key"):
+                try:
+                    key = webpush.load_key(sec["key"])
+                    webpush.public_bytes(key)
+                except Exception as e:                # the library has many ways to say that this is no key
+                    raise files.Damaged(f"key: {type(e).__name__}") from e
+                phones = sec.get("phones") or {}
+                good = {i: p for i, p in phones.items() if _phone_ok(p)} if isinstance(phones, dict) else {}
+                if len(good) != len(phones):
+                    log.error("%s: %d damaged phones left out", self.secrets_path.name, len(phones) - len(good))
+                    self.damage.append(f"Файл {self.secrets_path.name} був пошкоджений. Увімкніть сповіщення на телефоні знову")
+                return {**sec, "phones": good}, key
+        except files.Damaged as e:
+            if self.enabled:
+                files.try_set_aside(self.secrets_path, e)
+            self.damage.append(f"Файл {self.secrets_path.name} був пошкоджений. Увімкніть сповіщення на телефоні знову")
+        except OSError as e:                          # maybe only for now: the file stays as it is
+            log.error("%s cannot be read, no phone gets notifications: %s", self.secrets_path.name, e)
+            save = False
+        sec = {"key": webpush.new_key_pem(), "phones": {}}
+        if save:
+            try:
+                _write(self.secrets_path, sec)
+            except OSError as e:
+                log.error("%s not saved: %s", self.secrets_path.name, e)
+        return sec, webpush.load_key(sec["key"])
 
     # ---- settings and phones ---------------------------------------------------
     @property
@@ -208,12 +257,19 @@ class Notifier:
     def remove_phone(self, i: str) -> bool:
         gone = self.phones.pop(i, None) is not None
         if gone:
-            self._save_phones()
+            self._note_phones()
         return gone
 
     def _save_phones(self):
         if self.enabled:
             _write(self.secrets_path, self._sec)
+
+    def _note_phones(self):
+        """After a delivery: how it went is worth a line in the file, but not a failure when the disk is full."""
+        try:
+            self._save_phones()
+        except OSError as e:
+            log.warning("%s not saved: %s", self.secrets_path.name, e)
 
     # ---- events ------------------------------------------------------------------
     def on_event(self, t: float, kind: str, code: str, text: str, data: dict | None, v: dict, settings: dict):
@@ -280,7 +336,7 @@ class Notifier:
                 status, error = 0, type(e).__name__
             if error is None:
                 p.update(ok=time.time(), error=None)
-                self._save_phones()
+                self._note_phones()
                 return True
             if status in (404, 410):                           # the phone cancelled: its address no longer exists
                 log.info("phone %s unsubscribed", i)
@@ -290,7 +346,7 @@ class Notifier:
             retry = status == 0 or status == 429 or status >= 500
             if not retry or time.monotonic() - started > KEEP_TRYING_S:
                 log.warning("notification not delivered to %s: %s", i, error)
-                self._save_phones()
+                self._note_phones()
                 return False
             await asyncio.sleep(RETRY_S[min(n, len(RETRY_S) - 1)])
             n += 1
@@ -310,7 +366,7 @@ class Notifier:
             self.remove_phone(i)
         elif 200 <= status < 300:
             p.update(ok=time.time(), error=None)
-            self._save_phones()
+            self._note_phones()
         return None if 200 <= status < 300 else f"HTTP {status}"
 
     # ---- the link to the dongle: silence makes no events, so it is watched by the clock ------------
