@@ -1,3 +1,4 @@
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
@@ -56,9 +57,9 @@ class HistoryApi(unittest.IsolatedAsyncioTestCase):
         with self.store.db:
             self.store.db.executemany(
                 "insert into events(t,kind,code,text) values (?,?,?,?)",
-                [(200, "warning", "W018", "warning")] * 5001,
+                [(200, "warning", "W019", "warning")] * 5001,
             )
-        self.store.add_event(100, "warning", "W018", "older")
+        self.store.add_event(100, "warning", "W019", "older")
         self.store.add_event(300, "grid", "grid_lost", "other kind")
         params = {"from": 100, "to": 400, "kinds": "warning", "limit": 5000}
         first = await self.get("/api/events", **params)
@@ -70,6 +71,28 @@ class HistoryApi(unittest.IsolatedAsyncioTestCase):
         summary = await self.get("/api/events/summary", **{"from": 100, "to": 400, "days": "200,300"})
         self.assertEqual({(row["kind"], row["day"]): row["count"] for row in summary},
                          {("warning", None): 1, ("warning", 0): 5001, ("grid", 1): 1})
+
+    async def test_outages_the_inverter_reports_as_warnings_are_not_counted_as_alarms(self):
+        for code in ("W016", "W017", "W019"):
+            self.store.add_event(100, "warning", code, code)
+        span = {"from": 0, "to": 200}
+        alarms = await self.get("/api/events", **span, kinds="fault,warning,bms")
+        self.assertEqual([row["code"] for row in alarms], ["W019"])
+        grid = await self.get("/api/events", **span, kinds="grid,gridcode")
+        self.assertEqual(sorted((row["code"], row["kind"]) for row in grid), [("W016", "gridcode"), ("W017", "gridcode")])
+        summary = await self.get("/api/events/summary", **span)
+        self.assertEqual({row["kind"]: row["count"] for row in summary}, {"gridcode": 2, "warning": 1})
+
+    async def test_text_and_the_live_stream_go_out_gzipped(self):
+        for path in ("/", "/api/fields", "/static/app.js", "/static/app.css"):
+            resp = await self.client.get(path, headers={"Accept-Encoding": "gzip"})
+            self.assertEqual(resp.headers.get("Content-Encoding"), "gzip", path)
+            self.assertGreater(len(await resp.read()), 1000, path)          # read() unpacks it
+            plain = await self.client.get(path, headers={"Accept-Encoding": "identity"})
+            self.assertNotIn("Content-Encoding", plain.headers, path)
+        async with self.client.get("/api/live", headers={"Accept-Encoding": "gzip"}) as live:
+            self.assertEqual(live.headers.get("Content-Encoding"), "gzip")
+            self.assertTrue((await asyncio.wait_for(live.content.readline(), 5)).startswith(b"data: {"))   # not held back
 
     async def test_seed_includes_outage_that_started_before_the_old_lookback(self):
         day = 86400

@@ -6,6 +6,7 @@ import hmac
 import json
 import math
 import time
+import zlib
 from pathlib import Path
 
 from aiohttp import web
@@ -41,6 +42,30 @@ def jres(o, status=200):
 def html(path: Path):
     # no-store: the browser keeps no copy to show offline or restore from its back/forward cache with old numbers
     return web.Response(text=i18n.page(path), content_type="text/html", headers={"Cache-Control": "no-store"})
+
+
+PACKED_TYPES = {"text/html", "text/javascript", "text/css", "text/plain", "application/json", "application/manifest+json", "image/svg+xml"}
+PACKED_FILES = (".js", ".css", ".svg", ".json")
+
+
+def takes_gzip(req) -> bool:
+    return "gzip" in req.headers.get("Accept-Encoding", "")
+
+
+@web.middleware
+async def compress(req, handler):
+    """Text goes out gzipped: the first opening of the page on a phone is a quarter of the size. The live stream packs itself."""
+    resp = await handler(req)
+    if resp.prepared or resp.status != 200 or not takes_gzip(req):
+        return resp
+    if isinstance(resp, web.FileResponse):             # a file's type is known only when it is sent
+        text = req.path.endswith(PACKED_FILES)
+    else:
+        text = isinstance(resp, web.Response) and resp.content_type in PACKED_TYPES and len(resp.body or b"") > 1000
+    if text:
+        resp.enable_compression(web.ContentCoding.gzip)
+        resp.headers.add("Vary", "Accept-Encoding")
+    return resp
 
 
 class BadRequest(Exception):
@@ -118,8 +143,9 @@ def make_app(gw, store_ro_factory, auth: au.Auth, wizard=None):
         resp.set_cookie(au.COOKIE, value, path="/", secure=True, httponly=True, samesite="Lax",
                         max_age=au.TRUSTED_S if trusted else None)
 
-    app = web.Application(middlewares=[guard, bad_request], client_max_size=64 * 1024)
-    heavy = asyncio.Semaphore(2)        # history queries run in threads; at most two at a time
+    app = web.Application(middlewares=[compress, guard, bad_request], client_max_size=64 * 1024)
+    heavy = asyncio.Semaphore(2)        # database queries run in threads; at most two at a time
+    one_history = asyncio.Lock()        # decoding history holds the interpreter: two at once take longer than one after the other
 
     async def ro(fn, *a):
         """Run a read-only DB query in a worker thread with its own connection (never blocks polling)."""
@@ -140,6 +166,8 @@ def make_app(gw, store_ro_factory, auth: au.Auth, wizard=None):
 
     def snapshot():
         snap = gw.snapshot()
+        clock = gw.automation.inverter_now()
+        snap["inverter_min"] = clock.hour * 60 + clock.minute
         if snap["settings"].get("lcd_password") is not None:
             snap["settings"] = {**snap["settings"], "lcd_password": "••••"}
         return snap
@@ -194,7 +222,8 @@ def make_app(gw, store_ro_factory, auth: au.Auth, wizard=None):
         if not keys or t1 <= t0 or t1 - t0 > (cfg.retention_days + 1) * 86400:
             raise BadRequest("keys, from < to, range within retention")
         points = int(max(10, min(num(q, "points", 600), 3000)))
-        return jres(await ro(_history, keys, t0, t1, points))
+        async with one_history:
+            return jres(await ro(_history, keys, t0, t1, points))
 
     async def events_(req):
         q = req.query
@@ -267,6 +296,10 @@ def make_app(gw, store_ro_factory, auth: au.Auth, wizard=None):
     async def live(req):
         resp = web.StreamResponse(headers={"Content-Type": "text/event-stream", "Cache-Control": "no-store",
                                            "X-Accel-Buffering": "no"})
+        # one gzip stream for the whole connection: a reading differs little from the one before and costs a few hundred bytes
+        gz = zlib.compressobj(6, zlib.DEFLATED, 31) if takes_gzip(req) else None
+        if gz:
+            resp.headers["Content-Encoding"] = "gzip"
         await resp.prepare(req)
         qu = gw.subscribe()
         sent_settings = None
@@ -279,7 +312,8 @@ def make_app(gw, store_ro_factory, auth: au.Auth, wizard=None):
                 snap = {k: v for k, v in snap.items() if k != "settings"}
             else:
                 sent_settings = snap.get("settings_t")
-            return f"data: {dumps(i18n.localize(snap))}\n\n".encode()
+            data = f"data: {dumps(i18n.localize(snap))}\n\n".encode()
+            return gz.compress(data) + gz.flush(zlib.Z_SYNC_FLUSH) if gz else data
         try:
             await resp.write(msg())
             while not gw.stopping:

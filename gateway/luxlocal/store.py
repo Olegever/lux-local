@@ -11,6 +11,13 @@ import time
 from array import array
 from pathlib import Path
 
+from .codes import WARNINGS
+
+# The inverter reports "no grid" and "grid out of limits" as warnings. They are outages, not faults of anything, so they are
+# read as their own kind. Decided on reading: events written before count the same way.
+GRID_WARNINGS = ",".join(f"'W{bit:03d}'" for bit, x in WARNINGS.items() if x[3] == "grid")
+KIND = f"(case when kind='warning' and code in ({GRID_WARNINGS}) then 'gridcode' else kind end)"
+
 SCHEMA = """
 pragma journal_mode=wal;
 pragma synchronous=normal;
@@ -152,9 +159,9 @@ class Store:
 
     def events(self, t0: float, t1: float, kinds: list[str] | None = None, limit: int = 5000,
                before: tuple[float, int] | None = None):
-        q, args = "select id,t,kind,code,text,data from events where t between ? and ?", [t0, t1]
+        q, args = f"select id,t,{KIND},code,text,data from events where t between ? and ?", [t0, t1]
         if kinds:
-            q += " and kind in (%s)" % ",".join("?" * len(kinds))
+            q += f" and {KIND} in (%s)" % ",".join("?" * len(kinds))
             args += kinds
         if before is not None:
             q += " and (t,id) < (?,?)"
@@ -171,7 +178,7 @@ class Store:
             bucket = "case " + " ".join("when t >= ? then ?" for _ in days) + " end"
         params = [value for i, day in reversed(list(enumerate(days))) for value in (day, i)]
         return [dict(kind=kind, day=day, count=count) for kind, day, count in self.db.execute(
-            f"select kind, {bucket} as day, count(*) from events where t between ? and ? group by kind,day",
+            f"select {KIND} as k, {bucket} as day, count(*) from events where t between ? and ? group by k,day",
             (*params, t0, t1))]
 
     def outage_start(self, before: float):
