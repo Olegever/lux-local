@@ -249,6 +249,7 @@ class LimiterTest(Bench):
 
     def test_state_survives_a_restart(self):
         sim = SimInverter(volts=222, sag=3)
+        sim.now = sim.now.replace(hour=12, minute=0)              # the count of writes starts anew at midnight
         async def body(gw):
             self.on(gw)
             await self.run_for(gw, sim, 10)
