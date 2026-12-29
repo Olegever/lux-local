@@ -15,6 +15,7 @@ import asyncio
 import copy
 import logging
 import math
+import sqlite3
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
@@ -268,7 +269,7 @@ class Automation:
         self.refused = 0
         self._unclear = dict.fromkeys(DEFAULTS, 0)
         self._back = {p: (-1e9, 0) for p in DEFAULTS}       # giving back: not before, failed tries so far
-        self._t = 0.0
+        self._t, self._unsaved = 0.0, False
         self._sun: tuple[str, asyncio.Task] | None = None
         self._weather: tuple[float, tuple, dict] | None = None
         self._asking = asyncio.Lock()
@@ -301,8 +302,15 @@ class Automation:
         self.gw.store.meta_set("automation", cfg)
         self._save()
 
-    def _save(self):
-        self.gw.store.meta_set("automation_state", self.st)
+    def _save(self) -> bool:
+        """What is not saved now is tried again with the next reading."""
+        try:
+            self.gw.store.meta_set("automation_state", self.st)
+            self._unsaved = False
+        except sqlite3.Error as e:
+            self._unsaved = True
+            log.warning("automation state not saved: %s", e)
+        return not self._unsaved
 
     def mode(self, part: str) -> str:
         """What it really does: "auto" falls back to advice when the config no longer permits writing."""
@@ -417,14 +425,20 @@ class Automation:
         h = hold[part] = {"usual": cur, "until": None, **(was or {}), "set": cur, "next": word, "at": t}
         if until:
             h["until"] = until
-        self._save()
-        try:
-            await control.write_register(self.gw, addr, word, cur, preconditions, reason=reason, source="auto", guard=guard, undo_of="usual" if back else None)
-        except control.WriteRefused as e:
+
+        def not_sent():
             if was:
                 hold[part] = was
             else:
                 del hold[part]
+
+        if not self._save():                       # without the note a crash would make our value the owner's
+            not_sent()
+            return "refused", "шлюз зараз не може вести журнал, запис заборонено"
+        try:
+            await control.write_register(self.gw, addr, word, cur, preconditions, reason=reason, source="auto", guard=guard, undo_of="usual" if back else None)
+        except control.WriteRefused as e:
+            not_sent()
             self._save()
             return "refused", str(e)
         except control.WriteFailed as e:
@@ -548,6 +562,8 @@ class Automation:
                 self.retry_at, self.advised, self._hours_at = self.retry_at - d, self.advised - d, self._hours_at - d
                 self._back = {p: (after - d, n) for p, (after, n) in self._back.items()}
             self._t = t
+            if self._unsaved:
+                self._save()
             for part in DEFAULTS:
                 self._settle(t, part)
                 if part in self.st["hold"] and (self.cfg[part]["mode"] != "auto" or control.blocked(self.gw.cfg, self.gw.map, ADDR[part])

@@ -1,5 +1,5 @@
 """The charge automation against an inverter in memory (sim_inverter.py)."""
-import asyncio, math, sys, tempfile, unittest
+import asyncio, math, sqlite3, sys, tempfile, unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -394,6 +394,33 @@ class GivingBackTest(Bench):
             await self.run_for(new, sim, 20)
             self.assertEqual((sim.writes, sim.h[66], new.automation.st["hold"]), ([], 80, {}))
             self.assertNotIn("manual", self.codes(new))
+        self.go(body)
+
+    def test_database_that_cannot_be_written(self):
+        """Nothing is sent without the note of what was there; when it fails after the write, the value still comes back."""
+        async def body(gw, sim):
+            self.on(gw)
+            full = mock.Mock(side_effect=sqlite3.OperationalError("database or disk is full"))
+            with mock.patch.object(gw.store, "meta_set", full):
+                await self.run_for(gw, sim, 3)
+            self.assertEqual((sim.writes, gw.automation.st["hold"]), ([], {}))
+            write, broken = sim.write_single, []
+            async def fails_later(addr, value):
+                await write(addr, value)
+                for name in ("meta_set", "add_event", "update_settings"):
+                    broken.append(mock.patch.object(gw.store, name, full))
+                    broken[-1].start()
+            with mock.patch.object(sim, "write_single", fails_later):
+                while not sim.writes:
+                    await self.run_for(gw, sim, 1 / 12)
+            for p in broken:
+                p.stop()
+            await self.run_for(gw, sim, 10)
+            self.assertEqual((sim.h[66], gw.automation.cfg["limiter"]["mode"]), (50, "auto"))
+            new = self.again(gw, sim)
+            self.on(new, "off")
+            await self.run_for(new, sim, 1)
+            self.assertEqual(sim.h[66], 80)
         self.go(body)
 
     def test_a_hand_in_the_meantime_is_not_overwritten(self):

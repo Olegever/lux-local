@@ -785,6 +785,7 @@
   "З інтернету доступний лише перегляд. Змінювати можна вдома або через Tailscale": "From the internet you can only view. Changes are possible at home or through Tailscale",
   "Автоматика повернула": "Restored by the automation",
   "звичайне значення": "usual value",
+  "шлюз зараз не може вести журнал, запис заборонено": "the gateway cannot keep its journal now, writing is not allowed",
   "Перевірте налаштування заряду": "Check the charging settings",
   "Зміну автоматики H{0} підтверджено повторним зчитуванням": "The automation's change of H{0} is confirmed by reading it again",
   "Автоматика вичерпала денний запас змін потужності. До завтра вона лишається {0} кВт": "The automation has used up its changes of power for today. Until tomorrow it stays at {0} kW",

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sqlite3
 import time
 import uuid
 
@@ -214,7 +215,6 @@ async def write_register(gw, addr: int, value: int, expect: int, preconditions=(
                       if f.raw({addr: cur}) != f.raw({addr: value})) or f"H{addr}: {value}"
     t = gw.store.clock.now()
     if back is not None:
-        gw.store.update_settings(t, {addr: back})
         gw.words["holding"][addr] = back
         gw.word_time["holding"][addr] = t
     if source == "auto":
@@ -223,10 +223,15 @@ async def write_register(gw, addr: int, value: int, expect: int, preconditions=(
         who = "Повернуто попереднє" if undo_of else "Записано з застосунку"
     text = (f"{who}: {names} (перевірено зчитуванням)" if ok else
             f"ЗАПИС НЕ ПІДТВЕРДЖЕНО H{addr}: хотіли {value}, зчитано {back}; {err or ''}")
-    gw.store.add_event(t, "setting", f"write_H{addr}", text,
-                       {"addr": addr, "old": cur, "new": value, "readback": back, "ok": ok, "reason": reason,
-                        "error": err, "source": source, "batch": batch or uuid.uuid4().hex[:12], "undo_of": undo_of})
-    gw.store.link_event(t, "write_ok" if ok else "write_fail", f"H{addr} read-back {back} {err or ''}")
+    try:
+        if back is not None:
+            gw.store.update_settings(t, {addr: back})
+        gw.store.add_event(t, "setting", f"write_H{addr}", text,
+                           {"addr": addr, "old": cur, "new": value, "readback": back, "ok": ok, "reason": reason,
+                            "error": err, "source": source, "batch": batch or uuid.uuid4().hex[:12], "undo_of": undo_of})
+        gw.store.link_event(t, "write_ok" if ok else "write_fail", f"H{addr} read-back {back} {err or ''}")
+    except sqlite3.Error as e:                       # the inverter has been changed: whoever asked must learn how it ended
+        log.error("not recorded (%s): %s", e, text)
     gw.settings_changed()
     result = {"ok": ok, "addr": addr, "before": cur, "written": value, "readback": back, "error": err, "t": t}
     if not ok:
