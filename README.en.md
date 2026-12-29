@@ -17,7 +17,7 @@ Reads the Wi-Fi dongle over your home network, keeps the history at home,<br>sho
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/hero-dark.webp">
-  <img src="docs/images/en/hero-light.webp" alt="Dashboard on a PC and a phone: energy flow, grid phases, power chart, solar forecast">
+  <img src="docs/images/en/hero-light.webp" alt="Dashboard on a PC and a phone: energy flow with the CT, grid phases, power chart">
 </picture>
 
 <sub>All screenshots show demo mode with invented data.</sub>
