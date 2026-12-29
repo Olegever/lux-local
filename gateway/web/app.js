@@ -57,8 +57,10 @@ const STALE_S = 45, DEAD_S = 120;
 // In both cases the numbers on screen are old and are covered, so they cannot be taken for the current state.
 let SSE_ERR = true;
 const PC_QUIET_S = 35;                       // the gateway sends something at least every 20 s
+let WOKE = 0;                                // the page has just come back and waits for the first reading
 function conn() {
   const quiet = Date.now() / 1000 - RX;
+  if (navigator.onLine !== false && Date.now() - WOKE < 4000) return "stale";
   if (navigator.onLine === false || SSE_ERR || quiet > PC_QUIET_S) return "nopc";
   if ((STATE?.status || {}).link !== "online" || age() > DEAD_S) return "noinv";
   return age() > STALE_S ? "stale" : "live";
@@ -161,24 +163,22 @@ function finding(n) {
   const fault = al.find((c) => c.severity === "fault");
   if (fault) return [T`Аварія: ${fault.title.replace(/^.(?!\p{Lu})/u, (x) => x.toLowerCase())}`, `${fault.code}. ${fault.action || T("Подробиці в «Аварії»")}`];
   const warn = al.find((c) => c.severity === "warn"), sw = switchWarn();
-  const lasts = n.outEta ? T`Без мережі вистачить на ~${dur(n.outEta)}` : "";
-  const rest = n.dis < 60 && n.chg < 60 ? T`Батарея відпочиває, у запасі ${nf(V("soc"))} %` : lasts;
-  if (sw && !n.off) { const h1 = STATE.switches.hour, d1 = STATE.switches.today; return [T("Мережа нестабільна: часті перемикання"), join(T`${h1} ${pl(h1, T("перемикання"), T("перемикання"), T("перемикань"))} за годину, ${d1} сьогодні`, lasts)]; }
+  const rest = n.dis < 60 && n.chg < 60 ? T`Батарея відпочиває, у запасі ${nf(V("soc"))} %` : "";
+  if (sw && !n.off) { const h1 = STATE.switches.hour, d1 = STATE.switches.today; return [T("Мережа нестабільна: часті перемикання"), join(T`${h1} ${pl(h1, T("перемикання"), T("перемикання"), T("перемикань"))} за годину, ${d1} сьогодні`)]; }
   if (n.off) {
     const since = OUT?.backupSince ? T`На резерві ${durS(Date.now() / 1000 - OUT.backupSince)}` : "";
-    const tail = n.eta ? T`Вистачить на ~${dur(n.eta)}, до ${n.floor} % (о ${at(n.eta)})` : "";
     if (n.live > 0) {
       const bad = n.ph.filter((p) => p.v != null && (p.v < lim.low || p.v > lim.high));
-      return [T("Дім на резерві: мережа нестабільна"), join(tail, since, bad.length ? T`Поза межами ${nf(lim.low)}–${nf(lim.high)} В: ` + bad.map((p) => T`${p.n} ${nf(p.v)} В`).join(", ") : T("Інвертор чекає стабільної напруги"))];
+      return [T("Дім на резерві: мережа нестабільна"), join(since, bad.length ? T`Поза межами ${nf(lim.low)}–${nf(lim.high)} В: ` + bad.map((p) => T`${p.n} ${nf(p.v)} В`).join(", ") : T("Інвертор чекає стабільної напруги"))];
     }
-    return [T("Мережі немає, дім на резерві"), join(tail, since)];
+    return [T("Мережі немає, дім на резерві"), since];
   }
   const dead = n.ph.filter((p) => p.v != null && p.v < 50);
-  if (dead.length && n.live) return [T`Немає фази ${dead.map((p) => p.n).join(", ")}`, join(T("Інші фази є"), lasts)];
+  if (dead.length && n.live) return [T`Немає фази ${dead.map((p) => p.n).join(", ")}`, T("Інші фази є")];
   const low = n.ph.filter((p) => p.v > lim.dead && p.v < lim.low + lim.hyst), gw = al.find((c) => c.severity === "grid");
   const tail = low.length ? T`Низька напруга: ${low.map((p) => T`${p.n} ${nf(p.v)} В`).join(", ")}` : gw ? `${gw.code} ${gw.title.replace(/^.(?!\p{Lu})/u, (x) => x.toLowerCase())}` : "";
-  if (n.chg > 100 && Math.max(n.pv, n.imp) > 100) return [n.pv >= n.imp ? T("Сонце заряджає батарею") : T("Батарея заряджається від мережі"), join(n.chgEta != null ? T`До ${n.target} % ще ~${dur(n.chgEta)} (о ${at(n.chgEta)})` : "", tail || lasts)];
-  if (n.pv > 100 && n.exp > 100) return [T("Сонце віддає надлишок у мережу"), join(tail, lasts)];
+  if (n.chg > 100 && Math.max(n.pv, n.imp) > 100) return [n.pv >= n.imp ? T("Сонце заряджає батарею") : T("Батарея заряджається від мережі"), join(n.chgEta != null ? T`До ${n.target} % ще ~${dur(n.chgEta)} (о ${at(n.chgEta)})` : "", tail)];
+  if (n.pv > 100 && n.exp > 100) return [T("Сонце віддає надлишок у мережу"), tail];
   // the biggest source first; another one is named only when it carries a fifth of the load or more
   const from = [[T("сонця"), n.pv], [T("батареї"), n.dis], [T("мережі"), n.imp]].sort((a, b) => b[1] - a[1]), all = from.reduce((a, x) => a + x[1], 0);
   if (from[0][1] > 100) {
@@ -186,7 +186,7 @@ function finding(n) {
     return [T`Дім живиться від ${names.length > 2 ? T("сонця, батареї і мережі") : names.join(T(" і "))}`,
       tail || (n.eta && names.includes(T("батареї")) ? T`До ${n.floor} % вистачить приблизно на ${dur(n.eta)}` : rest) || T("Мережа є на всіх фазах")];
   }
-  return warn ? [T`Попередження: ${warn.title.replace(/^.(?!\p{Lu})/u, (x) => x.toLowerCase())}`, join(warn.code, tail, lasts)] : [T("Усе спокійно"), tail || rest];
+  return warn ? [T`Попередження: ${warn.title.replace(/^.(?!\p{Lu})/u, (x) => x.toLowerCase())}`, join(warn.code, tail)] : [T("Усе спокійно"), tail || rest || T("Мережа є на всіх фазах")];
 }
 
 // ---------- header ----------
@@ -218,7 +218,7 @@ function renderHeader() {
       : T`Шлюз на ПК працює, але донгл не відповідає. ${last} Шлюз сам перепідключається${age() > 1800 || !STATE.t ? T("; якщо це триває довго — вимкніть і ввімкніть живлення донгла") : ""}.`);
     $("#offPeek").textContent = document.body.classList.contains("peek") ? T("Сховати старі дані") : T("Показати останні дані");
   }
-  const al = STATE.alarms || [], cnt = al.length + (switchWarn() ? 1 : 0), bad = al.some((a) => a.kind === "fault");
+  const al = (STATE.alarms || []).filter((a) => codeInfo(a).severity !== "grid"), cnt = al.length + (switchWarn() ? 1 : 0), bad = al.some((a) => a.kind === "fault");
   for (const b of document.querySelectorAll(".badge")) { b.hidden = !cnt; b.textContent = cnt; b.className = "badge" + (bad ? " bad" : ""); b.setAttribute("aria-label", T`активних: ${cnt}`); }
   fr.className = "pill " + cls; fr.replaceChildren(h("i"), h("span", {}, txt, tm ? h("span", { class: "pt" }, tm) : null));
 }
@@ -396,9 +396,9 @@ const SHEETS = {
       h("dl", { class: "kv" }, kvRow(T("Разом"), pw(n.pv)), kvRow(T("Сьогодні"), T`${nf(d.pv, 1)} кВт·год`))]; },
   bat: (n) => { const F = flowOf(n), a = V("bat_a"), ban = [V("i90_b7_bms_status_5_bit7_charge_allowed") === false ? T("заряд") : "", V("i90_b6_bms_status_5_bit6_discharge_allowed") === false ? T("розряд") : ""].filter(Boolean), [l, b, e] = runway(n);
     return [h("dl", { class: "kv" }, kvRow(T("Заряд"), un("soc", "%")), kvRow(T("Зараз"), Math.abs(F.bat) <= 30 ? T("відпочиває") : `${F.bat > 0 ? T("віддає") : T("заряджається")} ${pw(Math.abs(F.bat))}`), kvRow(T("Напруга"), un("bat_v", T("В"), 1)), kvRow(T("Струм"), a == null ? "—" : T`${nf(Math.abs(a), 1)} А`, Math.abs(a ?? 0) > 0.5 ? (a < 0 ? T("розряд") : T("заряд")) : null),
-      kvRow(l, b, e), kvRow(T("Межа струму заряду"), un("bms_max_chg_a", T("А"))), kvRow(T("Межа струму розряду"), un("bms_max_dischg_a", T("А"))), ban.length ? kvRow(T("BMS заборонила"), ban.join(T(" і "))) : null, kvRow(T("Комірки"), V("cell_t_max") == null ? "—" : `${nf(V("cell_t_min"))}–${nf(V("cell_t_max"))} °C`))]; },
+      kvRow(l, b, e), n.off || l === outage(n)[0] ? null : kvRow(...outage(n)), kvRow(T("Межа струму заряду"), un("bms_max_chg_a", T("А"))), kvRow(T("Межа струму розряду"), un("bms_max_dischg_a", T("А"))), ban.length ? kvRow(T("BMS заборонила"), ban.join(T(" і "))) : null, kvRow(T("Комірки"), V("cell_t_max") == null ? "—" : `${nf(V("cell_t_min"))}–${nf(V("cell_t_max"))} °C`))]; },
   inv: () => { const al = (STATE.alarms || []).map(codeInfo);
-    return [h("dl", { class: "kv" }, kvRow(T("Режим"), modeTxt() || "—"), ...al.map((c) => kvRow(c.severity === "fault" ? T("Аварія") : T("Попередження"), c.code, c.title)), kvRow(T("Радіатор 1"), un("t_radiator1", "°C")), kvRow(T("Радіатор 2"), un("t_radiator2", "°C")), kvRow(T("Напруга шини"), un("bus1_v", T("В"))), kvRow(T("Частота EPS"), un("eps_hz", T("Гц"), 2)))]; },
+    return [h("dl", { class: "kv" }, kvRow(T("Режим"), modeTxt() || "—"), ...al.map((c) => kvRow(c.severity === "fault" ? T("Аварія") : c.severity === "grid" ? T("Мережа") : T("Попередження"), c.code, c.title)), kvRow(T("Радіатор 1"), un("t_radiator1", "°C")), kvRow(T("Радіатор 2"), un("t_radiator2", "°C")), kvRow(T("Напруга шини"), un("bus1_v", T("В"))), kvRow(T("Частота EPS"), un("eps_hz", T("Гц"), 2)))]; },
   grid: (n) => { const lim = LIM(), net = (p) => (n.off ? 0 : loadStale() ? NaN : (V("import_w_" + p) || 0) - (V("export_w_" + p) || 0)), brk = STATE.breaker_a, F = flowOf(n);
     return [phTable([phRow(T("Напруга, В"), PH.map((p) => voltCell(V("grid_v_" + p))), "vv"), phRow(T("Мінімум за добу"), PH.map((p, i) => minCell(minV?.[i]))), phRow(PH.some((p) => net(p) < 0) ? T("Потужність, Вт*") : T("Потужність, Вт"), PH.map((p) => (net(p) < 0 ? "−" : "") + nf(Math.abs(net(p))))), phRow(T("Струм, А"), PH.map((p) => { const a = gridAmps(p); return a == null ? "—" : [nf(a, 1), brk && a >= brk * 0.9 ? (a > brk ? "bad" : "warn") : ""]; }))]),
       PH.some((p) => net(p) < 0) ? h("p", { class: "hint" }, T("* мінус — віддається в мережу")) : null,
@@ -443,8 +443,45 @@ $("#sheet").addEventListener("click", (e) => {
 // ---------- now ----------
 // how long the battery lasts (or how long until full): label, big value, detail
 function runwayOf(n) {
-  const [rl, rb, re] = runway(n);
-  return [h("span", {}, rl), h("b", {}, nb(rb)), h("em", {}, nb(re))];
+  const [rl, rb, re] = runway(n), main = [h("span", {}, rl), h("b", {}, nb(rb)), h("em", {}, nb(re))];
+  if (n.off || (n.chgEta == null && !(n.eta && n.dis >= n.imp))) return main;     // the big figure already answers the outage question
+  const [l, v, sub] = outage(n);
+  return [...main, h("p", { class: "also" }, nb(`${l}: ${v}`), h("small", {}, nb(sub)))];
+}
+// How long the battery lasts without the grid: always answered, whatever the battery is doing now. [label, value, detail]
+function outage(n) {
+  if (n.off) return n.eta ? [T("Без мережі вистачить на"), `~${dur(n.eta)}`, T`до ${n.floor} % (о ${at(n.eta)})`]
+    : [T("У запасі без мережі"), T`${nf(n.kwh, 1)} кВт·год`, T`до межі ${n.floor} %, зараз батарея не розряджається`];
+  if (n.kwhRes <= 0) return [T("Якщо зникне мережа"), T("запасу немає"), T`батарея на межі ${n.resFloor} %`];
+  return n.outEta ? [T("Без мережі вистачить на"), `~${dur(n.outEta)}`, T`до ${n.resFloor} % при ${pw(n.avgEps)} на EPS, без сонця`]
+    : [T("У запасі без мережі"), T`${nf(n.kwhRes, 1)} кВт·год`, T`до межі ${n.resFloor} %, на EPS майже нічого не ввімкнено`];
+}
+// Whether the battery will be charged from the grid when the night window ends, by the inverter's own settings.
+const minutes = (t) => { const m = /^(\d{1,2}):(\d\d)$/.exec(t || ""); return m ? m[1] * 60 + +m[2] : null; };
+function night(n) {
+  const from = S("h68_ac_charge_window_1_start"), to = S("h69_ac_charge_window_1_end"), a = minutes(from), b = minutes(to), now = STATE.inverter_min;
+  if (a == null || b == null || a === b || now == null) return null;
+  const label = T`Заряд з мережі до ${to}`, soc = V("soc"), target = S("ac_chg_stop_soc");
+  const bank = ((V("bat_capacity_ah") ?? 0) * (V("bat_v") ?? 51.2)) / 1000, set = Math.min(S("ac_chg_power_kw") ?? 0, ((V("bms_max_chg_a") ?? 1e6) * (V("bat_v") ?? 51.2)) / 1000);
+  if (!S("h21_b7_ac_charge_enable")) return [label, T("вимкнено"), T("інвертор не заряджає батарею з мережі")];
+  if (S("h120_b1_ac_charge_type") !== 1) return [label, T("не за часом"), T("заряд з мережі налаштований інакше, ніж за годинами")];
+  if (soc == null || target == null || !bank || !set) return null;
+  const inside = (now - a + 1440) % 1440 < (b - a + 1440) % 1440, hours = ((b - (inside ? now : a) + 1440) % 1440) / 60;
+  if (inside && soc >= target) return [label, T("вже заряджена"), T`ціль ${target} %`];
+  if (inside && n.off) return [label, T("мережі немає"), T("заряд почнеться, коли мережа з'явиться")];
+  // inside the window: from the charge now and the power seen; before it: from the lowest charge the evening can leave
+  const low = inside ? soc : Math.min(soc, S("eod_soc") ?? 10), seen = inside && n.gridChg ? avg5("night", n.chg, 200) / 1000 : 0, kw = seen || set * 0.95;
+  const need = (bank * Math.max(0, target - low)) / 100 / kw;
+  if (need <= hours) return inside ? [label, T`буде ${target} %`, T`приблизно о ${clockAt(now + need * 60)}`]
+    : [label, T`встигне ${target} %`, need > 0 ? T`навіть із ${low} % треба ${dur(need)} з ${dur(hours)}` : T("заряджати не доведеться")];
+  const reach = Math.floor(low + (kw * hours * 100) / bank);
+  return [label, T`лише ≈ ${reach} %`, inside ? T`ціль ${target} % за ${dur(hours)} не набереться` : T`з ${low} % ціль ${target} % за ${dur(hours)} не набереться`];
+}
+const clockAt = (min) => { const m = Math.round(min) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
+function renderBackup(n) {
+  const rows = V("soc") == null || !V("bat_capacity_ah") ? [] : [outage(n), night(n)].filter(Boolean), box = $("#backup"), key = JSON.stringify(rows);
+  if (box.dataset.k === key) return; box.dataset.k = key; box.hidden = !rows.length;
+  box.replaceChildren(...rows.map(([l, v, sub]) => h("div", {}, h("dt", {}, nb(l)), h("dd", {}, nb(v)), h("small", {}, nb(sub)))));
 }
 function runway(n) {
   return n.chgEta != null ? [T("До повної"), dur(n.chgEta), T`до ${n.target} %, приблизно о ${at(n.chgEta)}`]
@@ -464,7 +501,7 @@ function renderNow() {
   const alKey = JSON.stringify([swc, cur, STATE.alarms, Object.keys(CODES).length]);
   if (alKey !== alertsKey) { alertsKey = alKey; $("#alerts").replaceChildren(...(cur ? [clickable(Object.assign(alarmCard(cur), { className: `alarm compact${cur.severity === "fault" ? " bad" : ""}` }), () => goTo("grid"))] : []), ...(swc ? [toErrors(Object.assign(alarmCard({ ...swc, title: T`Перемикань за годину: ${STATE.switches.hour}` }), { className: "alarm warn-sw" }))] : []),
     ...(STATE.alarms || []).map((a) => toErrors(alarmCard(codeInfo(a))))); }
-  renderFlow(n); renderSheet();
+  renderFlow(n); renderBackup(n); renderSheet();
   renderToday(); loadForecast();
   renderPhases(n);
   if (JUMP) toBlock(JUMP);                              // opened by a link to a block: now the page above it has its real height
@@ -1107,7 +1144,7 @@ async function loadCharts() {
     const keys = isPl ? [...GV, ...PL_KEYS] : isAmp ? NET.amp.keys : [...new Set(series.flatMap(keysOf))];
     let [hist, evs] = await Promise.all([
       api(`/api/history?keys=${keys.join(",")}&from=${a}&to=${b}&points=${Math.round(Math.min(900, innerWidth * (innerWidth < 760 ? 0.8 : 0.8) * (more ? 1.5 : 1)))}`),
-      api(`/api/events?from=${a}&to=${b}&kinds=grid,phase,backup,fault,warning,mode,link,setting`),
+      api(`/api/events?from=${a}&to=${b}&kinds=grid,phase,backup,fault,warning,gridcode,mode,link,setting`),
     ]);
     if (!seqIs("charts", my)) return;
     box.classList.remove("busy");
@@ -1320,7 +1357,7 @@ function renderCStats(srs, hist, isPw) {
   $("#cstats").replaceChildren(...(rows.length ? [mxTable([chartAt ? T("у кінці") : T("зараз"), T("мін"), T("середнє"), T("макс")], rows)] : []), ...(note ? [h("p", { class: "hint" }, T("Мінімум і середнє — без урахування відключень."))] : []));
 }
 // event marks under a chart: one rule for every chart (ends of things — "ok", "back", "off" — are not marked)
-const EV_TICK = { grid: "var(--bad)", phase: "var(--warn)", backup: "var(--eps)", fault: "var(--bad)", warning: "var(--warn)", mode: "var(--mut)", link: "var(--mut)", setting: "var(--acc)" };
+const EV_TICK = { grid: "var(--bad)", gridcode: "var(--warn)", phase: "var(--warn)", backup: "var(--eps)", fault: "var(--bad)", warning: "var(--warn)", mode: "var(--mut)", link: "var(--mut)", setting: "var(--acc)" };
 const tickColor = (e) => (e.data?.state === "off" || /_(ok|back|off|online)$/.test(e.code || "") ? null : EV_TICK[e.kind] || null);
 function evTicks(svg, evs, t0, t1, x, y) {   // y: the foot of the picture
   for (const e of evs) { const c = tickColor(e); if (c && e.t >= t0 && e.t <= t1) svg.append(s("rect", { x: x(e.t) - 1, y: y - 8, width: 2, height: 8, rx: 1, fill: c })); }
@@ -1456,7 +1493,7 @@ function chart(srs, hist, unit, t0, t1, evs, o = {}) {
 }
 
 // ---------- events ----------
-const EV_FILTERS = [[T("Усі"), null], [T("Мережа"), "grid,phase,backup,current"], [T("Аварії"), "fault,warning,bms"], [T("Режим"), "mode"], [T("Налаштування"), "setting,auto"], [T("Зв'язок"), "link,system,info"], [T("Батарея"), "soc"]];
+const EV_FILTERS = [[T("Усі"), null], [T("Мережа"), "grid,phase,backup,current,gridcode"], [T("Аварії"), "fault,warning,bms"], [T("Режим"), "mode"], [T("Налаштування"), "setting,auto"], [T("Зв'язок"), "link,system,info"], [T("Батарея"), "soc"]];
 const SEV = { fault: [T("Аварія"), "bad"], warn: [T("Попередження"), "warn"], grid: [T("Мережа"), "grid"] };
 let evFilter = null, evExtended = false, CODES = {}, lastEv = 0, lastAl = 0;
 api("/api/codes").then((r) => { for (const c of r.codes) CODES[c.code] = c; if (VIEW === "alarms") { renderRef(); loadAlarms(); } if (STATE) render(); }).catch(() => {});
@@ -1524,7 +1561,7 @@ async function loadEvents(previous = null) {
   }
 }
 // 30 days at a glance: how many events of each kind, today and per day; a row sets the journal filter
-const EV_CAT = [[T("Мережа"), "grid,phase,backup,current", "var(--eps)", "grid,phase,backup,current"], [T("Аварії"), "fault,warning,bms", "var(--bad)", "fault,warning,bms"],
+const EV_CAT = [[T("Мережа"), "grid,phase,backup,current,gridcode", "var(--eps)", "grid,phase,backup,current,gridcode"], [T("Аварії"), "fault,warning,bms", "var(--bad)", "fault,warning,bms"],
   [T("Режим"), "mode", "var(--mode)", "mode"], [T("Налаштування"), "setting,auto", "var(--acc)", "setting,auto"], [T("Зв'язок"), "link,system,info", "var(--mut)", "link,system,info"], [T("Батарея"), "soc", "var(--bat)", "soc"]];
 const EV_SUM_DAYS = 14;
 let EVALL = null, EVALL_T = 0;
@@ -1574,7 +1611,7 @@ function renderEvSum() {
     h("p", { class: "hint" }, T("Торкніться рядка, щоб лишити в журналі лише ці події.")));
 }
 function openChartAt(e) {
-  preset = ["backup", "grid", "phase", "fault", "warning"].includes(e.kind) ? "Фази мережі" : e.kind === "soc" ? "Заряд батареї" : "Потужність";
+  preset = ["backup", "grid", "gridcode", "phase", "fault", "warning"].includes(e.kind) ? "Фази мережі" : e.kind === "soc" ? "Заряд батареї" : "Потужність";
   custom = null; range = 3600; chartAt = e.t; show("charts");
 }
 
@@ -1600,7 +1637,7 @@ async function loadAlarms() {
   try { evs = await api(`/api/events?from=${t0}&kinds=fault,warning,bms&limit=5000`); } catch { if (!box.querySelector(".sec") && seqIs("alarms", my)) box.replaceChildren(h("div", { class: "empty" }, T("Не вдалося завантажити історію аварій"))); return; }
   if (!seqIs("alarms", my)) return;
   // newest first from the API
-  const active = (STATE?.alarms || []).map((a) => {
+  const active = (STATE?.alarms || []).filter((a) => codeInfo(a).severity !== "grid").map((a) => {
     const c = codeInfo(a);
     const since = activeSince(a.code, evs);
     return alarmCard(c, since ? h("p", { class: "since" }, T`Активне з ${dt(since)} · ${durS(t1 - since)}`) : null);
@@ -1692,25 +1729,28 @@ function renderModules() {
     if (g("_voltage") == null || (!g("_voltage") && !g("_soc"))) continue;
     mods.push(g);
   }
-  const td = (v, cls) => h("td", { class: cls || null }, ...q(v)), hiMv = (x) => (x > 50 ? "warn" : "");
-  const mv = (a, b) => (a != null && b != null ? (b - a) * 1000 : null), cell = (v, no) => h("td", {}, ...q(T`${nf(v, 3)} В`), no ? h("small", {}, UK ? ` №${no}` : ` #${no}`) : null);
+  // the units stand with the name of the row: four modules and the bank then fit the width of a phone
+  const td = (v, cls) => h("td", { class: cls || null }, v), hiMv = (x) => (x > 50 ? "warn" : "");
+  const mv = (a, b) => (a != null && b != null ? (b - a) * 1000 : null), cell = (v, no) => h("td", {}, nf(v, 3), no ? h("small", { class: "cell-no" }, UK ? `№${no}` : `#${no}`) : null);
   const row = (l, bank, f, cls) => mxRow(l, [bank?.nodeType ? bank : td(bank ?? ""), ...mods.map((g) => { const v = f(g); return v?.nodeType ? v : td(v ?? "—"); })], cls);
   const bs = mv(V("cell_v_min"), V("cell_v_max"));
-  $("#modules").replaceChildren(h("div", { class: "mx-wrap" }, mxTable([T("Банк"), ...mods.map((_, i) => T`Модуль ${i + 1}`)], [
-    row(T("Заряд"), `${nf(V("soc"))} %`, (g) => `${nf(g("_soc"))} %`, "big"),
-    row(T("Напруга"), T`${nf(V("bat_v"), 1)} В`, (g) => T`${nf(g("_voltage"), 1)} В`),
-    row(T("Струм"), T`${nf(V("bat_a"), 1)} А`, (g) => T`${nf(g("_current"), 1)} А`),
-    row(T("Комірка, мін"), cell(V("cell_v_min")), (g) => cell(g("_min_cell_voltage"), g("_cell_no_v_min"))),
-    row(T("Комірка, макс"), cell(V("cell_v_max")), (g) => cell(g("_max_cell_voltage"), g("_cell_no_v_max"))),
-    row(T("Розкид"), td(T`${nf(bs)} мВ`, hiMv(bs)), (g) => { const x = mv(g("_min_cell_voltage"), g("_max_cell_voltage")); return td(T`${nf(x)} мВ`, hiMv(x)); }),
-    row(T("Температура"), `${nf(V("cell_t_min"))}–${nf(V("cell_t_max"))} °C`, (g) => `${nf(g("_min_cell_temperature"))}–${nf(g("_max_cell_temperature"))} °C`),
-    row(T("Ємність"), T`${nf(V("bat_capacity_ah"))} А·год`, (g) => T`${nf(g("_full_capacity"))} А·год`),
-    row(T("Здоров'я"), `${nf(V("soh"))} %`, (g) => `${nf(g("_soh"))} %`),
+  const table = mxTable([T("Банк"), ...mods.map((_, i) => String(i + 1))], [
+    row(T("Заряд, %"), nf(V("soc")), (g) => nf(g("_soc")), "big"),
+    row(T("Напруга, В"), nf(V("bat_v"), 1), (g) => nf(g("_voltage"), 1)),
+    row(T("Струм, А"), nf(V("bat_a"), 1), (g) => nf(g("_current"), 1)),
+    row(T("Комірка мін, В"), cell(V("cell_v_min")), (g) => cell(g("_min_cell_voltage"), g("_cell_no_v_min"))),
+    row(T("Комірка макс, В"), cell(V("cell_v_max")), (g) => cell(g("_max_cell_voltage"), g("_cell_no_v_max"))),
+    row(T("Розкид, мВ"), td(nf(bs), hiMv(bs)), (g) => { const x = mv(g("_min_cell_voltage"), g("_max_cell_voltage")); return td(nf(x), hiMv(x)); }),
+    row(T("Температура, °C"), `${nf(V("cell_t_min"))}–${nf(V("cell_t_max"))}`, (g) => `${nf(g("_min_cell_temperature"))}–${nf(g("_max_cell_temperature"))}`),
+    row(T("Ємність, А·год"), nf(V("bat_capacity_ah")), (g) => nf(g("_full_capacity"))),
+    row(T("Здоров'я, %"), nf(V("soh")), (g) => nf(g("_soh"))),
     row(T("Цикли"), nf(V("bms_cycles")), (g) => nf(g("_cycle_count"))),
-    row(T("Ліміт заряду"), T`${nf(V("bms_max_chg_a"))} А`, (g) => T`${nf(g("_charge_current_limit"))} А`),
-    row(T("Ліміт розряду"), T`${nf(V("bms_max_dischg_a"))} А`, (g) => T`${nf(g("_discharge_current_limit"))} А`),
+    row(T("Ліміт заряду, А"), nf(V("bms_max_chg_a")), (g) => nf(g("_charge_current_limit"))),
+    row(T("Ліміт розряду, А"), nf(V("bms_max_dischg_a")), (g) => nf(g("_discharge_current_limit"))),
     row(T("Прошивка"), "", (g) => String(g("_firmware_version") ?? "—")),
-    row(T("Серійний номер"), "", (g) => h("td", { class: "brk-a" }, String(g("_serial_number") || "—")))])),
+    row(T("Серійний номер"), "", (g) => h("td", { class: "brk-a" }, String(g("_serial_number") || "—")))]);
+  table.querySelector("thead td").textContent = T("Модуль");
+  $("#modules").replaceChildren(h("div", { class: "mx-wrap" }, table),
     ...(mods.length ? [] : [h("p", { class: "hint" }, T("Дані модулів ще не прочитані"))]));
 }
 
@@ -2256,7 +2296,7 @@ function connectLive() {
     const m = JSON.parse(e.data);
     if (m.profile === "raw" || m.profile === null) return location.reload();   // another inverter without a map: the server has another page for it
     if (!("settings" in m) && STATE) m.settings = STATE.settings;   // the gateway sends settings only when they change
-    STATE = m; RX = Date.now() / 1000; SSE_ERR = false;
+    STATE = m; RX = Date.now() / 1000; SSE_ERR = false; WOKE = 0;
     render();
     mapNote();
   };
@@ -2266,21 +2306,25 @@ function connectLive() {
     if (STATE) renderHeader();
     else { const f = $("#fresh"); f.className = "pill dead"; f.replaceChildren(h("i"), T("немає зв'язку з ПК, повтор…")); }
     if (es.readyState === EventSource.CLOSED) loadAccess().catch(() => {});   // refused, not just lost: maybe the session is over
-    if (es.readyState === EventSource.CLOSED) setTimeout(() => { if (ES === es) connectLive(); }, 5000);
+    if (es.readyState === EventSource.CLOSED) setTimeout(() => { if (ES === es && !document.hidden) connectLive(); }, 5000);
   };
 }
 // watchdog: the gateway sends something at least every 20 s; silence means a dead connection (phone slept, Wi-Fi changed)
 const tick = () => {
-  if (!STATE) return;
+  if (!STATE || document.hidden) return;
   renderHeader();
   if (VIEW === "now") { const [title, sub] = finding(now()); setText("#finding", title); setText("#findingSub", nb(sub)); }
   if (VIEW === "device") renderDevice();
 };
-setInterval(() => { if (STATE && Date.now() / 1000 - RX > 45) connectLive(); tick(); }, 5000);
-// back on the page (phone woke up, tab restored from the browser's cache): old numbers must not pass for live ones,
-// so they are covered at once and uncovered only by the first fresh message
-const resume = () => { if (!STATE) return; if (Date.now() / 1000 - RX > 20) { SSE_ERR = true; connectLive(); } tick(); };
-document.addEventListener("visibilitychange", () => { if (!document.hidden) resume(); });
+setInterval(() => { if (STATE && !document.hidden && Date.now() / 1000 - RX > 45) connectLive(); tick(); }, 5000);
+// A hidden page closes the stream: nothing is downloaded while the phone is in a pocket. Back on the page, old numbers must
+// not pass for live ones: they are marked as old at once, and covered if no fresh message comes within a few seconds.
+const resume = () => {
+  const old = Date.now() / 1000 - RX > 20;
+  if (old || ES?.readyState === EventSource.CLOSED) { if (old && STATE) { WOKE = Date.now(); SSE_ERR = true; setTimeout(tick, 4100); } connectLive(); }
+  tick();
+};
+document.addEventListener("visibilitychange", () => { if (document.hidden) ES?.close(); else if (ES) resume(); });
 addEventListener("pageshow", (e) => { if (e.persisted) { loadAccess().catch(() => {}); SSE_ERR = true; if (STATE) connectLive(); tick(); } });
 addEventListener("offline", tick);
 addEventListener("online", () => { if (STATE) connectLive(); tick(); });
