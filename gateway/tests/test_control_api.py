@@ -17,7 +17,7 @@ from luxlocal.regmap import default_map
 from luxlocal.server import make_app
 from luxlocal.store import Store
 from sim_inverter import FLAGS, SimInverter
-from test_auth import FAST, PAGE, PW, TAILNET
+from test_auth import FAST, FUNNEL, PAGE, PW, TAILNET
 
 
 def change(name, value, was) -> dict:
@@ -70,6 +70,27 @@ class ControlApi(unittest.TestCase):
             self.assertEqual(self.gw.snapshot()["settings"]["ac_chg_power_kw"], 5)
             await self.post("/api/control/lock")
             self.assertEqual((await self.post("/api/control/set", changes=ch))[0], 403)
+        self.run_app(body)
+
+    def test_from_the_internet_only_a_look(self):
+        async def body():
+            await self.unlock()                                  # at home; the same session then goes out
+            home = self.head
+            self.head = {**PAGE, **FUNNEL, "Cookie": home["Cookie"]}
+            for path, b in (("unlock", {"password": PW}), ("set", {"changes": [change("ac_chg_power_kw", 5, 8.0)]}), ("undo", {"batch": "x"})):
+                self.assertEqual((await self.post("/api/control/" + path, **b))[0], 403, path)
+            for mode in ("off", "advise", "auto"):
+                self.assertEqual((await self.post("/api/automation", limiter={"mode": mode}))[0], 403, mode)
+            self.assertEqual((await self.post("/api/notify/settings", breaker_a=100))[0], 403)
+            self.assertEqual((await self.post("/api/notify/settings", quiet=True))[0], 200)
+            j = await (await self.c.get("/api/control", headers=self.head)).json()
+            self.assertEqual((j["view_only"], j["unlocked_s"]), (True, 0))
+            self.assertEqual((await self.c.get("/api/state", headers=self.head)).status, 200)
+            self.assertEqual((self.sim.writes, self.gw.notifier.breaker_a), ([], None))
+            self.head = home
+            j = await (await self.c.get("/api/control", headers=self.head)).json()
+            self.assertFalse(j["view_only"])
+            self.assertEqual((await self.post("/api/control/set", changes=[change("ac_chg_power_kw", 5, 8.0)]))[0], 200)
         self.run_app(body)
 
     def test_changes_are_written_together_and_taken_back(self):

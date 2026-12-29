@@ -2,7 +2,8 @@
 
 A write goes: policy check -> fresh read (must equal what the caller saw) -> preconditions ->
 single FC6 write (library checks the ACK echoes our value) -> read back after a pause -> event.
-Nothing is ever retried automatically: after an unclear outcome a human looks at the read-back.
+The read-back decides: over a weak link the inverter may take a value while its answer gets lost.
+Nothing is ever repeated here. An unclear outcome (nothing read back) is told to the caller as it is.
 """
 from __future__ import annotations
 
@@ -205,7 +206,9 @@ async def write_register(gw, addr: int, value: int, expect: int, preconditions=(
             back = (await link.read("holding", addr, 1))[0]
         except Exception as e:
             back, err = None, (err or "") + f"; read-back: {type(e).__name__}: {e}"
-    ok = err is None and back == value
+    ok = back == value
+    if ok and err:
+        log.warning("H%d: the answer got lost, but the inverter holds the new value (%s)", addr, err)
     gw.written[addr] = time.monotonic()           # a poll that began earlier must not bring the old value back
     names = "; ".join(f"{f.name_uk}: {editable.say(f, {addr: cur})} → {editable.say(f, {addr: value})}" for f in fields
                       if f.raw({addr: cur}) != f.raw({addr: value})) or f"H{addr}: {value}"
@@ -214,7 +217,10 @@ async def write_register(gw, addr: int, value: int, expect: int, preconditions=(
         gw.store.update_settings(t, {addr: back})
         gw.words["holding"][addr] = back
         gw.word_time["holding"][addr] = t
-    who = {"auto": "Автоматика змінила"}.get(source, "Повернуто попереднє" if undo_of else "Записано з застосунку")
+    if source == "auto":
+        who = "Автоматика повернула" if undo_of else "Автоматика змінила"
+    else:
+        who = "Повернуто попереднє" if undo_of else "Записано з застосунку"
     text = (f"{who}: {names} (перевірено зчитуванням)" if ok else
             f"ЗАПИС НЕ ПІДТВЕРДЖЕНО H{addr}: хотіли {value}, зчитано {back}; {err or ''}")
     gw.store.add_event(t, "setting", f"write_H{addr}", text,

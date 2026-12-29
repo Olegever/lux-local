@@ -270,6 +270,7 @@ class Gateway:
                     continue
                 await self._sleep(backoff)
                 backoff = min(backoff * 2, 120.0)
+        await self.automation.close()
         await self.link.close()
 
     async def _find_moved(self) -> bool:

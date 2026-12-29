@@ -4,10 +4,15 @@ Both parts have three modes: "off", "advise" (only writes to the journal what it
 control.write_register, so the owner's config decides whether "auto" is possible at all. Two registers are ever touched:
 H66 (AC charge power) by the limiter and H67 (AC charge stop SOC) by the night plan. The window, the switch and the way the charge
 starts stay as the owner set them.
+
+Both registers are borrowed: what the owner had there is remembered on disk before the first write is sent, and goes back when the
+part is switched off, stops by itself, when the night window ends and when the gateway is stopped. A value that somebody else has set
+in the meantime is the owner's own and is left alone. While the gateway does not run nothing can be given back, only after its start.
 """
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import math
 from collections.abc import Callable
@@ -97,6 +102,10 @@ class Limiter:
         self.changed = self.raised = -1e9
         self.ceiling, self.ceiling_until = None, 0.0
         self.why = ""
+
+    def shift(self, d: float):
+        """The PC clock was set back by d seconds: the pauses must not grow by that much."""
+        self.changed, self.raised, self.ceiling_until = self.changed - d, self.raised - d, self.ceiling_until - d
 
     def _restart(self):
         self.volts, self.low_since, self.good_since = {}, None, None
@@ -229,9 +238,16 @@ HOUR_KEYS = {"pv": ("pv1_w", "pv2_w", "pv3_w"), "chg": ("bat_charge_w",), "dis":
              "export": ("export_w_r", "export_w_s", "export_w_t"), "load": ("load_w",)}
 
 
+ADDR = {"limiter": POWER, "night": STOP_SOC}
+
+
 class Automation:
     MAX_WRITES = 60        # a day, both parts together; settings live in the inverter's flash memory, which wears out
+    FOR_NIGHT = 10         # of them the limiter leaves to the night charge. Giving back is counted, but never refused
     MAX_RAISES = 25
+    MAX_UNCLEAR = 3        # writes in a row of which nothing is known: then a person has to look
+    LATE_S = 600.0         # an unconfirmed value may still show up within this time
+    CLOSE_S = 15.0         # for giving back at a stop; tools that stop the gateway wait 30 s
     ADVICE_S = 1800.0
     RETRY_S = 240.0        # between attempts to get the weather, inside the half hour before the window
 
@@ -243,12 +259,16 @@ class Automation:
         except (ValueError, AttributeError):
             log.warning("saved automation settings are not valid: automation is off")
             self.cfg = check_settings(DEFAULTS, {})
-        # wrote: the power word we set last (someone else's change is noticed by it); day/writes/raises: today's count; plan: last night plan
-        self.st = {"wrote": None, "day": "", "writes": 0, "raises": 0, "plan": None, **(gw.store.meta_get("automation_state") or {})}
+        # day/writes/raises: today's count; full: what of it has run out; plan: last night plan. hold: what we have borrowed, by part:
+        #   usual: the owner's word, set: the word we know to be there, next: sent but not seen there yet (at: when), until: end of the window
+        self.st = {"day": "", "writes": 0, "raises": 0, "full": [], "plan": None, "hold": {}, **(gw.store.meta_get("automation_state") or {})}
         self.limiter = Limiter()
         self._revision = dict.fromkeys(DEFAULTS, 0)
         self.retry_at = self.advised = -1e9
         self.refused = 0
+        self._unclear = dict.fromkeys(DEFAULTS, 0)
+        self._back = {p: (-1e9, 0) for p in DEFAULTS}       # giving back: not before, failed tries so far
+        self._t = 0.0
         self._sun: tuple[str, asyncio.Task] | None = None
         self._weather: tuple[float, tuple, dict] | None = None
         self._asking = asyncio.Lock()
@@ -274,7 +294,7 @@ class Automation:
             if cfg[part] != self.cfg[part]:
                 self._revision[part] += 1
         if cfg["limiter"] != self.cfg["limiter"]:
-            self.limiter, self.st["wrote"] = Limiter(), None
+            self.limiter = Limiter()
         if cfg["night"] != self.cfg["night"]:
             self.st["plan"] = self._sun = self._seen = None
         self.cfg = cfg
@@ -296,6 +316,7 @@ class Automation:
         plan = self.st["plan"]
         return {"settings": self.cfg, "power_kw": st.get("ac_chg_power_kw"), "stop_soc": st.get("ac_chg_stop_soc"),
                 "volts": round(min(v.values()), 1) if v else None, "writes_today": self.st["writes"] if self.st["day"] == self._day() else 0,
+                "usual": {p: h["usual"] / 10 if p == "limiter" else h["usual"] for p, h in self.st["hold"].items()},
                 "limiter_mode": self.mode("limiter"), "night_mode": self.mode("night"),
                 "plan": {k: v for k, v in plan.items() if k != "key"} if plan else None,
                 "window": [x.strftime("%H:%M") for x in win] if win else None, "charge_on": st.get("h21_b7_ac_charge_enable"),
@@ -329,17 +350,37 @@ class Automation:
         kwh = (v.get("bat_capacity_ah") or 0) * (v.get("bat_v") or 0) / 1000
         return round(kwh, 1) if kwh >= 1 else None
 
-    async def _write(self, t: float, addr: int, word: int, reason: str, up: bool = False, *,
-                     preconditions=(), plan_current: Callable[[], bool] | None = None) -> bool:
-        """One write, at most. An unconfirmed one switches this part back to advice: a person has to look first."""
-        if t < self.retry_at:
-            return False
+    def _advise(self, part: str):
+        """This part stops writing by itself. What it has borrowed goes back with the next reading."""
+        self.cfg[part]["mode"] = "advise"
+        self._revision[part] += 1
+        self.gw.store.meta_set("automation", self.cfg)
+
+    def _run_out(self, t: float, what: str, text: str) -> bool:
+        if what not in self.st["full"]:            # once a day in the journal
+            self.st["full"] = [*self.st["full"], what]
+            self._save()
+            self._event(t, "day_limit", text)
+        return False
+
+    def _new_day(self):
         day = self._day()
         if self.st["day"] != day:
-            self.st.update(day=day, writes=0, raises=0)
-        if self.st["writes"] >= self.MAX_WRITES or (up and self.st["raises"] >= self.MAX_RAISES):
+            self.st.update(day=day, writes=0, raises=0, full=[])
+
+    async def _write(self, t: float, addr: int, word: int, reason: str, up: bool = False, *, until: str | None = None,
+                     preconditions=(), plan_current: Callable[[], bool] | None = None) -> bool:
+        """One write of a plan or a step, at most. One that did not work switches this part back to advice: a person has to look first."""
+        if t < self.retry_at:
             return False
+        self._new_day()
         part = "limiter" if addr == POWER else "night"
+        now = num((self.gw.words["holding"].get(addr) or 0) / 10)
+        if self.st["writes"] >= self.MAX_WRITES - (self.FOR_NIGHT if part == "limiter" else 0):
+            return self._run_out(t, part, f"Автоматика вичерпала денний запас змін потужності. До завтра вона лишається {now} кВт" if part == "limiter"
+                                 else "Автоматика вичерпала денний запас змін, нічний рівень заряду сьогодні не змінено")
+        if up and self.st["raises"] >= self.MAX_RAISES:
+            return self._run_out(t, "raises", f"Автоматика вичерпала денний запас підвищень потужності. До завтра вона не підніметься вище {now} кВт")
         revision = self._revision[part]
         serial = self.gw.cfg.inverter_serial
 
@@ -347,28 +388,151 @@ class Automation:
             return (self._revision[part] == revision and self.cfg[part]["mode"] == "auto"
                     and self.gw.cfg.inverter_serial == serial and (plan_current is None or plan_current()))
 
-        cur = self.gw.words["holding"].get(addr)
-        try:
-            await control.write_register(self.gw, addr, word, cur, preconditions, reason=reason, source="auto", guard=current)
-        except control.WriteRefused as e:
+        result, why = await self._send(t, part, word, reason, current, up=up, until=until, preconditions=preconditions)
+        if result == "refused":
             if not current():
                 return False                       # superseded while waiting, no send or failed attempt to count
             self.retry_at, self.refused = t + 60, self.refused + 1
-            log.info("automatic write refused: %s", e)
+            log.info("automatic write refused: %s", why)
             if self.refused == 5:
-                self._event(t, "refused", f"Автоматика не може змінити H{addr}: {e}")
-            return False
-        except control.WriteFailed:
-            self._count(up)
-            if self.cfg[part]["mode"] == "auto":
-                self.cfg[part]["mode"] = "advise"
-                self._revision[part] += 1
-                self.gw.store.meta_set("automation", self.cfg)
-            self._event(t, "stopped", "Інвертор не підтвердив автоматичну зміну. Перевірте налаштування заряду", {"urgent": True})
+                self._event(t, "refused", f"Автоматика не може змінити H{addr}: {why}")
             return False
         self.refused = 0
-        self._count(up)
+        if result == "unclear" and self._unclear[part] < self.MAX_UNCLEAR:
+            self.retry_at = t + 60                 # the next reading shows what the inverter really holds
+            return False
+        if result != "ok":
+            if self.cfg[part]["mode"] == "auto":
+                self._advise(part)
+            self._event(t, "stopped", "Інвертор не підтвердив автоматичну зміну. Перевірте налаштування заряду", {"urgent": True})
+            return False
         return True
+
+    async def _send(self, t: float, part: str, word: int, reason: str, guard, *, up=False, until=None, preconditions=(), back=False) -> tuple[str, str]:
+        """The only place that writes. ("ok" / "refused": not sent / "unclear": sent, nothing read back / "wrong": another value is there, why).
+
+        What is being borrowed is saved before the write is sent: neither a lost answer nor a crash in the middle may turn our value into the owner's."""
+        addr, hold = ADDR[part], self.st["hold"]
+        cur, was = self.gw.words["holding"].get(addr), copy.deepcopy(hold.get(part))
+        h = hold[part] = {"usual": cur, "until": None, **(was or {}), "set": cur, "next": word, "at": t}
+        if until:
+            h["until"] = until
+        self._save()
+        try:
+            await control.write_register(self.gw, addr, word, cur, preconditions, reason=reason, source="auto", guard=guard, undo_of="usual" if back else None)
+        except control.WriteRefused as e:
+            if was:
+                hold[part] = was
+            else:
+                del hold[part]
+            self._save()
+            return "refused", str(e)
+        except control.WriteFailed as e:
+            self._unclear[part] += 1
+            self.gw.word_time["holding"].pop(addr, None)       # not known until it is read again
+            self.gw.reread_settings()
+            self._count(up)
+            return ("unclear" if e.args[0]["readback"] is None else "wrong"), ""
+        self._unclear[part] = 0
+        self._landed(part)
+        self._count(up)
+        return "ok", ""
+
+    def _landed(self, part: str):
+        """The value we sent is there."""
+        h = self.st["hold"][part]
+        h["set"], h["next"] = h["next"], None
+        if h["set"] == h["usual"]:
+            del self.st["hold"][part]
+            self._back[part] = (-1e9, 0)
+        self._save()
+
+    # ---- giving back -------------------------------------------------------------
+    def _settle(self, t: float, part: str):
+        """Compares what the inverter holds now with what we have put there."""
+        h, addr = self.st["hold"].get(part), ADDR[part]
+        if not h or addr not in self.gw.word_time["holding"]:
+            return
+        word = self.gw.words["holding"].get(addr)
+        if h["next"] is not None and word == h["next"]:         # its confirmation was lost, or the gateway fell in the middle
+            old = h["set"]
+            self._unclear[part] = 0
+            self._landed(part)
+            if part == "limiter":
+                self.limiter.done(t, old / 10, word / 10)
+            self._event(t, "confirmed", f"Зміну автоматики H{addr} підтверджено повторним зчитуванням")
+        elif word == h["set"]:
+            if h["next"] is not None and abs(t - h["at"]) > self.LATE_S:         # it has never arrived
+                h["next"] = None
+                self._save()
+            if h["next"] is None and word == h["usual"]:
+                del self.st["hold"][part]
+                self._save()
+        else:                                                   # somebody's own choice: it is the usual value from now on
+            del self.st["hold"][part]
+            self._back[part] = (-1e9, 0)
+            if part == "limiter" and self.cfg[part]["mode"] == "auto":
+                self._advise(part)
+                self._event(t, "manual", f"Потужність заряду змінили без автоматики ({num(word / 10)} кВт), тому вона не втручається. Далі лише поради")
+            elif part == "limiter":
+                self._event(t, "kept", f"Потужність заряду змінили без автоматики ({num(word / 10)} кВт), так і лишається")
+            else:
+                self._event(t, "kept", f"Рівень заряду змінили без автоматики ({word} %), так і лишається")
+            self._save()
+
+    def _night_over(self) -> bool:
+        """The window this target was for has ended, and the next one is not being prepared yet."""
+        until, now = self.st["hold"]["night"]["until"], self.inverter_now()
+        if until and now < datetime.fromisoformat(until):
+            return False
+        schedule = self._night_schedule(now)
+        return schedule is None or now < schedule[1][0] - LEAD or not self._charges_by_time()
+
+    async def _give_back(self, t: float, part: str, stop: bool = False):
+        h, addr = self.st["hold"].get(part), ADDR[part]
+        if not h or addr not in self.gw.word_time["holding"]:
+            return
+        if self.gw.words["holding"][addr] == h["usual"]:        # it is there; only a late write of ours is still waited for
+            return
+        after, tries = self._back[part]
+        if t < after and not stop:
+            return
+        revision, serial = self._revision[part], self.gw.cfg.inverter_serial
+        why = control.blocked(self.gw.cfg, self.gw.map, addr)
+        if why is None:
+            if control.blocked_on(self.gw, addr):               # just connected: the inverter has not named itself yet
+                return
+            result, why = await self._send(t, part, h["usual"], "звичайне значення", back=True,
+                                           guard=lambda: self._revision[part] == revision and self.gw.cfg.inverter_serial == serial)
+            if result == "ok" or self._revision[part] != revision:
+                return
+        self._back[part] = t + min(3600, 60 * 2 ** tries), tries + 1
+        log.warning("H%d is not given back (try %d): %s", addr, tries + 1, why or "not confirmed")
+        if tries == 2:
+            usual = f"потужність заряду {num(h['usual'] / 10)} кВт" if part == "limiter" else f"рівень заряду {h['usual']} %"
+            self._event(t, "not_returned", f"Не вдається повернути звичайне значення: {usual}. Перевірте його в інверторі", {"urgent": True})
+
+    async def close(self):
+        """A clean stop, with the link still open and no more polling: nobody will look after the borrowed values now."""
+        if not self.st["hold"]:
+            return
+        if not self.gw.link.connected:
+            log.warning("no link to the dongle: usual values not given back before the stop")
+            return
+        t = self.gw.store.clock.now()
+        try:
+            async with asyncio.timeout(self.CLOSE_S):
+                for part in list(self.st["hold"]):
+                    addr = ADDR[part]
+                    self.gw.words["holding"][addr] = (await self.gw.link.read("holding", addr, 1))[0]
+                    self.gw.word_time["holding"][addr] = t
+                    self._settle(t, part)
+                    await self._give_back(t, part, stop=True)
+                    if part == "night" and part not in self.st["hold"] and self.st["plan"] and self.cfg[part]["mode"] == "auto":
+                        self.st["plan"]["done"] = False         # started again in the same night: the target is set once more
+                        self._save()
+        except Exception as e:                                  # it is remembered: the next start gives it back
+            log.warning("usual values not given back before the stop: %s: %s", type(e).__name__, e)
 
     def _count(self, up: bool):
         self.st["writes"] += 1
@@ -378,6 +542,17 @@ class Automation:
     # ---- called by the gateway after every fast reading ---------------------------
     async def tick(self, t: float):
         try:
+            if t < self._t:                        # the PC clock was set back
+                d = self._t - t
+                self.limiter.shift(d)
+                self.retry_at, self.advised, self._hours_at = self.retry_at - d, self.advised - d, self._hours_at - d
+                self._back = {p: (after - d, n) for p, (after, n) in self._back.items()}
+            self._t = t
+            for part in DEFAULTS:
+                self._settle(t, part)
+                if part in self.st["hold"] and (self.cfg[part]["mode"] != "auto" or control.blocked(self.gw.cfg, self.gw.map, ADDR[part])
+                                                or part == "night" and self._night_over()):
+                    await self._give_back(t, part)
             v = self.gw.map.decode("input", self.gw.words["input"])
             if t - self._hours_at >= 600 and (self._hours is None or self._hours.done()):
                 self._hours_at, self._hours = t, asyncio.create_task(self._collect())
@@ -395,14 +570,6 @@ class Automation:
         if word is None or POWER not in self.gw.word_time["holding"]:      # only what was read since the start counts
             return
         auto = self.mode("limiter") == "auto"
-        if auto and self.st["wrote"] not in (None, word):
-            self.cfg["limiter"]["mode"] = "advise"
-            self._revision["limiter"] += 1
-            self.gw.store.meta_set("automation", self.cfg)
-            self.st["wrote"] = None
-            self._save()
-            self._event(t, "manual", f"Потужність заряду змінили без автоматики ({num(word / 10)} кВт), тому вона не втручається. Далі лише поради")
-            auto = False
         now = word / 10
         limiter = self.limiter
         want = limiter.update(t, v, now, self.cfg["limiter"], self.gw.notifier.breaker_a if self.gw.notifier else None)
@@ -417,8 +584,6 @@ class Automation:
                 self._event(t, "advice_power", f"Порада: зменшити заряд від мережі з {num(now)} до {num(want)} кВт ({self.limiter.why})")
             return
         if await self._write(t, POWER, round(want * 10), limiter.why, up=want > now) and self.limiter is limiter:
-            self.st["wrote"] = round(want * 10)
-            self._save()
             limiter.done(t, now, want)
 
     def _night_schedule(self, now: datetime):
@@ -465,9 +630,11 @@ class Automation:
             now = self.inverter_now()
             return self._charges_by_time() and self._night_schedule(now) == schedule and now >= win[0] - LEAD
 
-        if words[STOP_SOC] == plan["target"] or await self._write(t, STOP_SOC, plan["target"], "план на ніч",
+        if words[STOP_SOC] == plan["target"] or await self._write(t, STOP_SOC, plan["target"], "план на ніч", until=win[1].isoformat(),
                                                                  preconditions=preconditions, plan_current=plan_current):
             plan["done"] = True
+            if "night" in self.st["hold"]:         # also when last night's target is already there
+                self.st["hold"]["night"]["until"] = win[1].isoformat()
             self._save()
 
     async def _collect(self):
