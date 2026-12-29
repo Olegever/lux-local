@@ -2,23 +2,23 @@
    small isometric objects. Surfaces: --bg the page, --card a panel, --ctl a button on it, --card2 a track. See DESIGN.md before changing. */
 :root {
   --bg: #fff; --side: #fff; --card: #f4f5f6; --card2: #e2e5e9; --ctl: #fff; --line: #dcdfe3; --text: #17191c; --mut: #5d636b;
-  --acc: #1f4fb8; --acc-on: #1f4fb8; --accbg: #e3ecfb; --flow: #1f4fb8; --dot: #6fb1f5;
+  --acc: #1f4fb8; --acc-on: #1f4fb8; --accbg: #e3ecfb; 
   --sun: #d18a00; --bat: #1e8f5c; --grid: #2b7de0; --home: #8a3fa8; --bat-t: #14603a; --eps: #e0691a; --eps-t: #9a4a05; --mode: #7c4dd6;
   --bad: #c62828; --warn: #8a5600; --ok: #1e8f5c; --gb: #d5efd9; --gt: #14603a; --bb: #fadcdc; --bt: #a01818; --wb: #fbe8c4; --wt: #6e4400;
   --R: #c98a00; --S: #168259; --T: #c22a2a;
 
   --tabs: 60px; --gut: 12px; --r: 8px; --pad: 12px; --gap: 8px;
-  --tile: #fff; --Rt: #855300; --St: #11694a; --Tt: #b3261e; --i-sun-1: #FFC53D; --i-sun-2: #F08C00; --i-battery-1: #3CCB90; --i-battery-2: #0C8F5C; --i-inverter-1: #8FA3C4; --i-inverter-2: #52678F; --i-grid-1: #5BA8FF; --i-grid-2: #1F5FE0; --i-home-1: #C58BF2; --i-home-2: #7A3BC4; --i-blue-1: #5BA8FF; --i-blue-2: #1F5FE0; --i-alarm-1: #FF8A6B; --i-alarm-2: #D92D20; --i-off-1: #B4BCC9; --i-off-2: #8C96A6;
+  --ar-case1: #fff; --ar-case2: #d9dee5; --ar-edge: #b4bcc7; --ar-steel1: #8794a6; --ar-steel2: #4b586b; --ar-off: #aab2be; --ar-shade: #17202c1f; --wire: #c3c8d0; --cable: #4a525e; --Rt: #855300; --St: #11694a; --Tt: #b3261e; --i-sun-1: #FFC53D; --i-sun-2: #F08C00; --i-battery-1: #3CCB90; --i-battery-2: #0C8F5C; --i-inverter-1: #8FA3C4; --i-inverter-2: #52678F; --i-grid-1: #5BA8FF; --i-grid-2: #1F5FE0; --i-home-1: #C58BF2; --i-home-2: #7A3BC4; --i-blue-1: #5BA8FF; --i-blue-2: #1F5FE0; --i-alarm-1: #FF8A6B; --i-alarm-2: #D92D20; --i-off-1: #B4BCC9; --i-off-2: #8C96A6;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #0f1114; --side: #0f1114; --card: #1a1d22; --card2: #2b3037; --ctl: #22262c; --line: #30353c; --text: #eef0f3; --mut: #a3aab4;
-    --acc: #8db8ff; --acc-on: #2f62cc; --accbg: #1f3157; --flow: #7fb0ff; --dot: #d6e7ff;
+    --acc: #8db8ff; --acc-on: #2f62cc; --accbg: #1f3157; 
     --sun: #eba417; --bat: #25b07c; --grid: #7ab6ff; --home: #bb52d3; --bat-t: #8fe0b4; --eps: #f0843f; --eps-t: #ffb07a; --mode: #b48cff;
     --bad: #ff7a75; --warn: #f0b64a; --ok: #3cc48a; --gb: #173d2a; --gt: #8fe0b4; --bb: #4a2022; --bt: #ffb3b0; --wb: #43340f; --wt: #ffd58a;
     --R: #d9aa14; --S: #3ccf94; --T: #ee4a55;
 
-    --tile: #273041; --Rt: #f0b64a; --St: #5fdca8; --Tt: #ff9a90; --i-sun-1: #FFD66B; --i-sun-2: #FFA51F; --i-battery-1: #5FE3AC; --i-battery-2: #1FB57A; --i-inverter-1: #B7C6E0; --i-inverter-2: #7F95BD; --i-grid-1: #8AC2FF; --i-grid-2: #4A8BFF; --i-home-1: #D9AEFA; --i-home-2: #A468EA; --i-blue-1: #8AC2FF; --i-blue-2: #4A8BFF; --i-alarm-1: #FFA98F; --i-alarm-2: #FF6B55; --i-off-1: #8592A8; --i-off-2: #66738A;
+    --ar-case1: #f1f3f6; --ar-case2: #b3bbc7; --ar-edge: #7c8694; --ar-steel1: #c3cedd; --ar-steel2: #8493a8; --ar-off: #6b7585; --ar-shade: #0006; --wire: #3f4651; --cable: #5f6978; --Rt: #f0b64a; --St: #5fdca8; --Tt: #ff9a90; --i-sun-1: #FFD66B; --i-sun-2: #FFA51F; --i-battery-1: #5FE3AC; --i-battery-2: #1FB57A; --i-inverter-1: #B7C6E0; --i-inverter-2: #7F95BD; --i-grid-1: #8AC2FF; --i-grid-2: #4A8BFF; --i-home-1: #D9AEFA; --i-home-2: #A468EA; --i-blue-1: #8AC2FF; --i-blue-2: #4A8BFF; --i-alarm-1: #FFA98F; --i-alarm-2: #FF6B55; --i-off-1: #8592A8; --i-off-2: #66738A;
     color-scheme: dark; }
 }
 * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent; }
@@ -98,14 +98,17 @@ h1.page { font-size: 22px; line-height: 1.3; font-weight: 680; letter-spacing: -
 #modules thead td { text-align: left; color: var(--mut); font-size: 13px; vertical-align: bottom; padding-left: 0; } .cell-no { display: block; }
 .runway .also { margin-top: 8px; font-size: 14px; font-weight: 600; } .runway .also small { display: block; font-size: 13px; font-weight: 400; color: var(--mut); } .flow { display: block; width: 100%; overflow: visible; margin: 0 auto; }
 .flow text { fill: var(--text); font-variant-numeric: tabular-nums; } .flow .nm { font-size: 13px; fill: var(--mut); } .flow .num { font-size: 17px; font-weight: 700; fill: var(--text); } .flow .un { font-size: 14px; }
-.flow .rv, .flow .ru { font-size: 14px; } .flow .ru { fill: var(--mut); } .flow .phR, .flow .phS, .flow .phT { font-size: 14px; font-weight: 700; } .flow .phR { fill: var(--Rt); } .flow .phS { fill: var(--St); } .flow .phT { fill: var(--Tt); }
-.flow.big .nm { font-size: 14px; } .flow.big .num { font-size: 20px; } .flow.big .un { font-size: 16px; } .flow .num.long { font-size: 13.5px; } .flow.big .num.long { font-size: 16px; } .flow .note, .flow.big .note { font-size: 13px; }
+.flow .rv, .flow .ru { font-size: 14px; } .flow .ru { fill: var(--mut); } .flow .ph-l { font-size: 14px; font-weight: 700; } .ph-w { stroke-width: 3; stroke-linecap: round; }
+.flow:not(.big) #n-ct .num, .flow:not(.big) #n-grid .num:not(.long) { font-size: 15.5px; } .flow:not(.big) #n-ct .un, .flow:not(.big) #n-grid .un { font-size: 13px; } .flow.big .nm { font-size: 14px; } .flow.big .num { font-size: 20px; } .flow.big .un { font-size: 16px; } .flow .num.long { font-size: 13.5px; } .flow.big .num.long { font-size: 16px; } .flow .note, .flow.big .note { font-size: 13px; }
 .flow .num.off { fill: var(--mut); font-weight: 600; } .flow .bad { fill: var(--bad); } .flow .warn { fill: var(--warn); } .flow .rv.bad, .flow .rv.warn { font-weight: 700; }
-.fl { fill: none; stroke: var(--line); stroke-width: 1.8; stroke-linecap: round; } .on > .fl { stroke: var(--flow); } .knot { fill: var(--card); stroke: var(--line); stroke-width: 2; } .knot.on { stroke: var(--flow); } body.stale .knot.on { stroke: var(--mut); }
-.ar { stroke: var(--flow); } .dot { fill: none; stroke: var(--dot); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 0 14; animation: m .85s linear infinite; display: none; } .on > .dot { display: block; } @keyframes m { to { stroke-dashoffset: -14; } }
-.nd { cursor: pointer; outline: none; } .nd .hit { fill: transparent; } .nd .tile { fill: var(--tile); } .nd:focus-visible .hit { stroke: var(--acc); stroke-width: 2; }
+/* wires: grey while nothing goes; the colours of the phases are those of the charts */
+.fR { --c: var(--R); } .fS { --c: var(--S); } .fT { --c: var(--T); } .ph-w { stroke: var(--c); } .fl { fill: none; stroke: var(--wire); stroke-linecap: round; } .fl.dc { --c: var(--cable); stroke-linecap: butt; } .on > .fl { stroke: var(--c); } .hi { fill: none; stroke: #fff; stroke-opacity: .4; stroke-width: 1; display: none; } .on > .hi { display: block; }
+.tap { fill: var(--wire); stroke: var(--card); stroke-width: 1.2; } .tap.on { fill: var(--c); } .lead { stroke: var(--mut); stroke-width: 1.3; }
+.dot { fill: none; stroke: #e4f3ff; stroke-linecap: round; stroke-dasharray: 7 17; animation: m 1.1s linear infinite; display: none; } .on > .dot { display: block; } @keyframes m { to { stroke-dashoffset: -24; } }
+.tag { display: none; pointer-events: none; } .tag.on { display: block; } .tag circle { fill: var(--acc); stroke: var(--card); stroke-width: 2; } .tag path { fill: none; stroke: var(--card); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.nd { cursor: pointer; outline: none; } .nd .hit { fill: transparent; } .nd:focus-visible .hit { stroke: var(--acc); stroke-width: 2; }
 /* readings that stopped coming: nothing moves and nothing is blue */
-body.stale .flow .dot { display: none; } body.stale .flow .on > .fl, body.stale .ar { stroke: var(--mut); }
+body.stale .flow .dot { display: none; } body.stale .flow .on > .fl { stroke: var(--wire); } body.stale .flow .on > .hi { display: none; } body.stale .tap.on { fill: var(--wire); } body.stale .tag circle { fill: var(--mut); }
 .td dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; } .td a { color: inherit; text-decoration: none; display: block; } .td dl > div { display: grid; grid-template-columns: 30px 1fr; gap: 0 9px; } .td dl .gi { grid-row: 1 / 3; align-self: center; width: 30px; height: 30px; }
 .td dt { font-size: 13px; color: var(--mut); white-space: nowrap; } .td dd { font-size: 19px; line-height: 1.25; font-weight: 680; font-variant-numeric: tabular-nums; white-space: nowrap; } .td dd span + span { margin-left: 8px; }
 .td .day-l { display: flex; align-items: center; gap: 10px; margin: 11px 0 -6px; padding: 9px 0 8px; border-top: 1px solid var(--line); font-size: 13px; color: var(--mut); } .day-l b { flex: 1; font-weight: 400; } .day-l b.warn-t { font-weight: 600; }
@@ -236,7 +239,7 @@ rect.z-off { fill: var(--bad); fill-opacity: .16; } rect.z-ph { fill: var(--warn
 .tl-r .n { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; font-weight: 600; } .tl-r .n.hot { color: var(--bad); } .tl-r.ax em.n { font-size: 11px; color: var(--mut); font-weight: 400; }
 
 /* ---------- battery ---------- */
-.b-top { display: flex; align-items: center; gap: 16px; margin-bottom: 14px; } .b-pic { flex: none; width: 96px; height: 96px; border-radius: 25px; background: var(--tile); display: grid; place-items: center; } .b-pic .gi { width: 66px; height: 66px; } .b-soc { font-size: 15px; font-weight: 600; }
+.b-top { display: flex; align-items: center; gap: 16px; margin-bottom: 14px; } .b-pic { flex: none; width: 76px; height: 96px; } .b-pic svg { display: block; width: 100%; height: 100%; } .b-soc { font-size: 15px; font-weight: 600; }
 .runway { display: grid; } .runway span { font-size: 13px; color: var(--mut); } .runway b { font-size: 26px; font-weight: 680; letter-spacing: -.015em; line-height: 1.15; font-variant-numeric: tabular-nums; } .runway em { font-size: 13px; color: var(--mut); }
 
 /* ---------- events and alarms ---------- */
