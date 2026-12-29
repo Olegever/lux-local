@@ -143,6 +143,7 @@ def build(gw, links: list) -> str:
         f"version: {__version__} (build {build_id()})",
         f"installed: {install_kind()}{', DEMO (invented inverter)' if getattr(gw.link, 'demo', False) else ''}",
         f"system: {platform.system()} {platform.release()} {platform.machine()}, Python {platform.python_version()}",
+        f"history: {'not recorded, ' + clean(gw.storage['error']) if gw.storage else 'recorded'}",
         f"report made: {when(dt.datetime.now().timestamp())}",
         "",
         "[inverter]",

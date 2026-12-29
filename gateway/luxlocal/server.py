@@ -443,11 +443,7 @@ def make_app(gw, store_ro_factory, auth: au.Auth, wizard=None):
     app.router.add_get("/sw.js", service_worker)
 
     # ---- token for programs on this PC (reading, and writes when enabled); never through a proxy, logged in or not ----
-    token_file = Path(cfg.db_path).with_name("local.token")
-    if not token_file.exists():
-        import secrets
-        token_file.write_text(secrets.token_urlsafe(24), encoding="utf-8")
-    token = token_file.read_text(encoding="utf-8").strip()
+    token = au.local_token(Path(cfg.db_path).with_name("local.token"))
 
     async def control_write(req):
         try:                                  # the guard let only a script on this PC with the token come here

@@ -194,10 +194,10 @@ function renderHeader() {
   if (!STATE) return;
   const c = conn(), off = c === "nopc" || c === "noinv";
   const fr = $("#fresh");
-  const warning = $("#staleBlocks"), stale = STATE.stale_blocks || [];
+  const warning = $("#staleBlocks"), stale = STATE.stale_blocks || [], unsaved = (STATE.status || {}).storage;
   if (warning) {
-    warning.hidden = off || !stale.length;
-    warning.textContent = stale.length ? T("Частина даних давно не оновлювалася") + " (" + stale.join(", ") + ")" : "";
+    warning.hidden = off || !(stale.length || unsaved);
+    warning.textContent = [unsaved && T`Історія не записується: ${unsaved.error}`, stale.length && T("Частина даних давно не оновлювалася") + " (" + stale.join(", ") + ")"].filter(Boolean).join(". ");
   }
   const [cls, txt, tm] = c === "nopc" ? ["dead", T("без зв'язку з ПК")] : c === "noinv" ? ["dead", T("без інвертора")]
     : c === "stale" ? ["stale", T("застаріло"), `, ${hm(STATE.t)}`] : ["", STATE.demo ? T("демо-дані") : T("наживо"), `, ${hm(STATE.t)}`];

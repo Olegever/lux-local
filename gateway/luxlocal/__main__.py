@@ -11,14 +11,15 @@ import logging
 import os
 import signal
 import socket
+import sqlite3
 import sys
 import time
-from logging.handlers import RotatingFileHandler
+from logging.handlers import MemoryHandler, RotatingFileHandler
 from pathlib import Path
 
 from aiohttp import web
 
-from . import config, demo, i18n
+from . import backup, config, demo, i18n, notify
 from .auth import Auth, DemoAuth
 from .gateway import Gateway
 from .notify import Notifier
@@ -30,13 +31,20 @@ from .wizard import Wizard
 
 
 def setup_logging(path: Path):
-    path.parent.mkdir(parents=True, exist_ok=True)
     fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
-    fh = RotatingFileHandler(path, maxBytes=2_000_000, backupCount=3, encoding="utf-8")
-    fh.setFormatter(fmt)
     sh = logging.StreamHandler(sys.stderr)
     sh.setFormatter(fmt)
-    logging.basicConfig(level=logging.INFO, handlers=[fh, sh])
+    handlers, trouble = [sh], None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fh = RotatingFileHandler(path, maxBytes=2_000_000, backupCount=3, encoding="utf-8")
+        fh.setFormatter(fmt)
+        handlers.insert(0, fh)
+    except OSError as e:                      # a log that cannot be written is no reason not to run
+        trouble = e
+    logging.basicConfig(level=logging.INFO, handlers=handlers)
+    if trouble:
+        logging.error("no log file: %s", trouble)
     logging.getLogger("pylxpweb").setLevel(logging.WARNING)
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
 
@@ -101,10 +109,28 @@ def refuse(e: Exception):
     sys.exit(1)
 
 
+def crashed(e: Exception):
+    """An error nobody expected. Without this it would go to a console that a service does not have, and the log would stay empty."""
+    if not logging.getLogger().handlers:
+        setup_logging(config.APP / "data" / "luxlocal.log")
+    logging.critical("stopped by an error: %s: %s", type(e).__name__, e, exc_info=e)
+    sys.exit(1)
+
+
+def tell_damage(gw, texts: list[str]):
+    """Damaged files the start got over: the owner learns of them from the journal and the phone, not only from the log."""
+    for text in texts:
+        gw.journal(gw.store.clock.now(), "system", "damaged_file", text)
+    if texts:
+        gw.notifier.push(notify.Message("alarms", "Шлюз знайшов пошкоджений файл", ". ".join(texts) + ".", "damage"), time.time())
+
+
 async def main(args):
+    early = MemoryHandler(100, flushLevel=logging.CRITICAL + 1)      # config.json says where the log is, so what it has to say waits
+    logging.getLogger("luxlocal").addHandler(early)
     try:
-        cfg = config.load()
-    except (ValueError, OSError) as e:        # also broken JSON
+        cfg, note = config.load_or_recover()
+    except (ValueError, OSError) as e:        # a wrong value, or no right to read it
         setup_logging(config.APP / "data" / "luxlocal.log")
         refuse(ValueError(f"config.json: {e}"))
     if args.sim:
@@ -118,14 +144,25 @@ async def main(args):
         sys.exit(i18n.tr(f"Порт {cfg.http_port} уже зайнятий. Можливо, демо вже працює; інший порт задає --port.", cfg.language or "en"))
     keep_private(Path(cfg.db_path).parent, config.SECRETS)
     setup_logging(Path(cfg.db_path).with_name("luxlocal.log"))
+    logging.getLogger("luxlocal").removeHandler(early)
+    for record in early.buffer:
+        logging.getLogger().handle(record)
+    # before anything is touched: another gateway may be running on the same files, with the dongle's only connection
+    if port_taken(cfg.http_host, cfg.http_port):
+        refuse(ValueError(f"port {cfg.http_port} is taken: another copy of the gateway or another program is using it"))
     stop = stop_file(cfg.db_path)
     if stop.exists():                     # left over from a stop that found no gateway: must not stop this one
         stop.unlink()
         logging.info("old %s removed", stop.name)
+    notes = [note]
     if args.demo:
         store, link = demo_store(cfg)
     else:
-        store = Store(cfg.db_path)
+        try:
+            store, damaged = backup.open_store(cfg.db_path, restore=not args.sim)
+        except (sqlite3.Error, OSError) as e:
+            refuse(ValueError(f"database {Path(cfg.db_path).name}: {type(e).__name__}: {e}"))
+        notes.append(damaged)
         link = ReplayLink(cfg, config.APP / "data" / "lan.db", speed=args.speed) if args.sim else DongleLink(cfg)
     try:
         gw = Gateway(cfg, link, store)
@@ -138,6 +175,8 @@ async def main(args):
     data = Path(cfg.db_path).parent
     gw.notifier = Notifier(data / ("notify-sim.json" if sim else "notify.json"),
                            data / "push-sim.json" if sim else config.SECRETS / "push.json", enabled=not sim)
+    if not args.demo:
+        tell_damage(gw, [x for x in (*notes, *gw.notifier.damage) if x])
     auth = DemoAuth() if args.demo else Auth(data / "auth-sim.json" if args.sim else config.SECRETS / "auth.json", code_file=data / "setup.code")
     auth.drop_code()                      # a code is good for one run
     forced = args.lan or os.environ.get("LUXLOCAL_LAN", "").strip().lower() in ("1", "true", "yes", "on")
@@ -179,3 +218,5 @@ if __name__ == "__main__":
         asyncio.run(main(a))
     except KeyboardInterrupt:
         pass
+    except Exception as e:
+        crashed(e)
