@@ -17,7 +17,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
-  <img src="docs/images/hero-light.webp" alt="Дашборд на ПК і телефоні: схема енергії, фази мережі, графік потужності, прогноз сонця">
+  <img src="docs/images/hero-light.webp" alt="Дашборд на ПК і телефоні: схема енергії з CT, фази мережі, графік потужності">
 </picture>
 
 <sub>На всіх знімках демо-режим, дані вигадані.</sub>
