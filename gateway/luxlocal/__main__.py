@@ -22,6 +22,7 @@ from . import config, demo, i18n
 from .auth import Auth, DemoAuth
 from .gateway import Gateway
 from .notify import Notifier
+from .ping import PingWatch
 from .lan import LanSite
 from .link import DongleLink, ReplayLink
 from .server import make_app
@@ -154,11 +155,14 @@ async def main(args):
         auth.ensure_code()
     watcher = asyncio.create_task(watch_stop(stop, gw))
     link_watch = asyncio.create_task(gw.notifier.run(gw))
+    pings = None if sim else asyncio.create_task(PingWatch(gw).run())
     try:
         await gw.run()
     finally:
         watcher.cancel()
         link_watch.cancel()
+        if pings:
+            pings.cancel()
         await gw.link.close()             # also on Ctrl+C in a console run; a no-op when already closed
         logging.info("dongle link closed")
         await gw.notifier.close()
