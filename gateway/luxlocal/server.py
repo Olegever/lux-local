@@ -102,6 +102,9 @@ def block_of(cfg, field):
     return None
 
 
+VIEW_ONLY = "З інтернету доступний лише перегляд. Змінювати можна вдома або через Tailscale"
+
+
 def make_app(gw, store_ro_factory, auth: au.Auth, wizard=None):
     cfg = gw.cfg                        # gw.map is asked for each time: it changes when the inverter turns out to be another model
 
@@ -135,6 +138,10 @@ def make_app(gw, store_ro_factory, auth: au.Auth, wizard=None):
         if req.path == "/" and req["token"] and auth.renew(req["token"]):
             set_cookie(resp, req["token"], True)
         return resp
+
+    def view_only(req) -> bool:
+        """From the internet the inverter is only looked at: a password that leaked must not reach the settings of a house."""
+        return req["where"] == "public" and not getattr(gw.link, "demo", False)
 
     def lan_on() -> bool:
         return wizard is None or wizard.site.on
@@ -352,6 +359,8 @@ def make_app(gw, store_ro_factory, auth: au.Auth, wizard=None):
     async def notify_settings(req):
         b = await body_of(req)
         try:
+            if "breaker_a" in b and view_only(req) and b["breaker_a"] != gw.notifier.breaker_a:       # the charge limiter goes by it
+                return jres({"error": VIEW_ONLY}, 403)
             gw.notifier.update_settings(b)
         except (ValueError, AttributeError) as e:
             raise BadRequest(str(e))
@@ -477,11 +486,7 @@ def make_app(gw, store_ro_factory, auth: au.Auth, wizard=None):
     app.router.add_get("/sw.js", service_worker)
 
     # ---- token for programs on this PC (reading, and writes when enabled); never through a proxy, logged in or not ----
-    token_file = Path(cfg.db_path).with_name("local.token")
-    if not token_file.exists():
-        import secrets
-        token_file.write_text(secrets.token_urlsafe(24), encoding="utf-8")
-    token = token_file.read_text(encoding="utf-8").strip()
+    token = au.local_token(Path(cfg.db_path).with_name("local.token"))
 
     async def control_write(req):
         try:                                  # the guard let only a script on this PC with the token come here
@@ -509,6 +514,8 @@ def make_app(gw, store_ro_factory, auth: au.Auth, wizard=None):
     unlocked: dict[str, float] = {}           # session token -> monotonic time until which it may write; gone after a restart
 
     def open_for(req) -> int:
+        if view_only(req):                    # also a session that was unlocked at home and went out
+            return 0
         if getattr(gw.link, "demo", False):   # an invented inverter: there is no password and nothing to protect
             return UNLOCK_S
         left = unlocked.get(req["token"], 0) - time.monotonic()
@@ -520,13 +527,15 @@ def make_app(gw, store_ro_factory, auth: au.Auth, wizard=None):
         m = gw.map                            # it can change once the inverter has answered
         groups = [{"id": gid, "title": title, "items": [{"key": i.key, "label": i.label, "lo": i.lo, "hi": i.hi, "step": i.step, "allowed": control.item_allowed(cfg, m, i.key)} for i in items if i.key in m.by_key]}
                   for gid, (title, items) in editable.GROUPS.items()]
-        return {"blocked": control.blocked_on(gw), "unlocked_s": open_for(req), "groups": groups,
+        return {"blocked": control.blocked_on(gw), "view_only": view_only(req), "unlocked_s": open_for(req), "groups": groups,
                 "journal": [{k: x for k, x in g.items() if k != "regs"} for g in control.journal(gw)], "automation": gw.automation.public()}
 
     async def control_get(req):
         return jres(control_state(req))
 
     async def control_unlock(req):
+        if view_only(req):
+            return jres({"error": VIEW_ONLY}, 403)
         b = await body_of(req)
         try:
             await auth.login(b.get("password"), au.client_key(req))
@@ -555,6 +564,8 @@ def make_app(gw, store_ro_factory, auth: au.Auth, wizard=None):
         return jres(control_state(req))
 
     async def control_set(req):
+        if view_only(req):
+            return jres({"error": VIEW_ONLY}, 403)
         b = await body_of(req)
         changes = b.get("changes")
         if not isinstance(changes, list) or not 0 < len(changes) <= 40 or not all(isinstance(c, dict) for c in changes):
@@ -564,12 +575,16 @@ def make_app(gw, store_ro_factory, auth: au.Auth, wizard=None):
         return await writing(req, control.set_settings(gw, changes))
 
     async def control_undo(req):
+        if view_only(req):
+            return jres({"error": VIEW_ONLY}, 403)
         b = await body_of(req)
         if not open_for(req):
             return jres({"error": "Введіть пароль, щоб змінювати налаштування"}, 403)
         return await writing(req, control.undo(gw, str(b.get("batch"))))
 
     async def automation_set(req):
+        if view_only(req):
+            return jres({"error": VIEW_ONLY}, 403)
         b = await body_of(req)
         # off and advice write nothing to the inverter, so they never wait for a password; "auto" does, and so does changing its numbers
         auto = [p for p, x in b.items() if p in gw.automation.cfg and isinstance(x, dict)

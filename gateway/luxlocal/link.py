@@ -80,6 +80,7 @@ class DongleLink:
         self.lock = asyncio.Lock()
         self.verified = False
 
+    asked = None                      # when the read that is still waiting was sent (ping.py)
     identify = True                   # a real inverter: ask which model it is (models.py)
 
     @property
@@ -124,7 +125,11 @@ class DongleLink:
             raise LinkError("not connected")
         async with self.lock:
             fn = self.dev._read_input_registers if space == "input" else self.dev._read_holding_registers
-            words = await asyncio.wait_for(fn(addr, count), self.cfg.io_timeout)
+            self.asked = time.monotonic()
+            try:
+                words = await asyncio.wait_for(fn(addr, count), self.cfg.io_timeout)
+            finally:
+                self.asked = None
         words = list(words)
         if len(words) > count and space == "input":
             # The dongle's own periodic poll (I0..126 for the cloud) can arrive as our answer:

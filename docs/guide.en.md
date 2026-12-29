@@ -109,6 +109,8 @@ Look at the advice for at least a week before you think about automatic mode. Wr
 | Stop | `net stop LuxLocal` as administrator | `docker compose stop` | Ctrl+C |
 
 - **Back up** by stopping the gateway, copying the data and starting it again. The copy holds serial numbers, the password hash and notification keys, so keep it private.
+- **A damaged file does not stop the gateway.** After a sudden loss of power it takes the last good copy of `config.json`, or the daily copy of the database from `data/backup`, and leaves the damaged file next to it with `.damaged-` in its name. The event journal says what happened. Writing to the inverter is off after `config.json` was restored, and after the database was restored the automation only advises, until you allow it again.
+- **The disk is full:** live readings go on, but history is not recorded, and the page says so. Free some space and recording resumes by itself.
 - **Always stop the gateway the normal way.** If its process is killed, the dongle may keep the dead connection and let nobody in until it is restarted.
 - **Forgotten password:** stop the gateway, delete `secrets/auth.json`, start it and create a new password. History and settings stay.
 

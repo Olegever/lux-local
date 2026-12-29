@@ -38,6 +38,21 @@ create table if not exists meta(key text primary key, value text);
 """
 
 
+def is_damage(e: BaseException) -> bool:
+    """The file itself is broken (not a database, malformed), as opposed to a full disk or a lock."""
+    return isinstance(e, sqlite3.DatabaseError) and (getattr(e, "sqlite_errorcode", None) or 0) & 0xFF in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
+
+
+def is_failure(e: BaseException) -> bool:
+    """The database cannot be used now: a full disk, a disk error, a lock or damage. Not a mistake in our own query."""
+    return isinstance(e, sqlite3.OperationalError) or is_damage(e)
+
+
+def check_mark(path: Path) -> Path:
+    """Left beside the database when damage was met at work: the next start then checks the whole file (backup.open_store)."""
+    return path.with_name(path.name + ".check")
+
+
 def pack(words) -> bytes:
     return array("H", words).tobytes()
 
@@ -85,9 +100,20 @@ class Store:
         else:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.db = sqlite3.connect(self.path, timeout=10, check_same_thread=False)
-            self.db.executescript(SCHEMA)
+            try:
+                self.db.executescript(SCHEMA)
+            except BaseException:
+                self.db.close()               # Windows does not let anyone rename a file that is open
+                raise
         self.clock = Clock()
         self.no_purge_until = 0.0
+
+    def probe(self):
+        """Touches what every start needs. Raises when the database is damaged there; the rest of the file is not read."""
+        for table in ("frames", "settings", "events", "linklog", "hours", "promised", "watched", "meta"):
+            self.db.execute(f"select * from {table} order by rowid desc limit 1").fetchall()
+        self.db.execute("select * from meta").fetchall()
+        self.settings_image()
 
     # ---- writes -------------------------------------------------------------
     def add_frames(self, t: float, space: str, blocks: dict[int, list[int]]):

@@ -194,10 +194,10 @@ function renderHeader() {
   if (!STATE) return;
   const c = conn(), off = c === "nopc" || c === "noinv";
   const fr = $("#fresh");
-  const warning = $("#staleBlocks"), stale = STATE.stale_blocks || [];
+  const warning = $("#staleBlocks"), stale = STATE.stale_blocks || [], unsaved = (STATE.status || {}).storage;
   if (warning) {
-    warning.hidden = off || !stale.length;
-    warning.textContent = stale.length ? T("Частина даних давно не оновлювалася") + " (" + stale.join(", ") + ")" : "";
+    warning.hidden = off || !(stale.length || unsaved);
+    warning.textContent = [unsaved && T`Історія не записується: ${unsaved.error}`, stale.length && T("Частина даних давно не оновлювалася") + " (" + stale.join(", ") + ")"].filter(Boolean).join(". ");
   }
   const [cls, txt, tm] = c === "nopc" ? ["dead", T("без зв'язку з ПК")] : c === "noinv" ? ["dead", T("без інвертора")]
     : c === "stale" ? ["stale", T("застаріло"), `, ${hm(STATE.t)}`] : ["", STATE.demo ? T("демо-дані") : T("наживо"), `, ${hm(STATE.t)}`];
@@ -1939,6 +1939,11 @@ let ctlSet = null;                                           // the reading of t
 function renderControl() { ctlSet = STATE?.settings_t; renderCState(); renderLimiter(); renderNight(); renderCGroups(); renderCSave(); renderJournal(); liveControl(); }
 function renderCState() {
   const box = $("#cState");
+  if (CTL.view_only) {
+    box.replaceChildren(h("p", { class: "nstate" }, T("З інтернету лише перегляд")),
+      h("p", { class: "hint" }, T("Змінювати налаштування інвертора й автоматику можна вдома або з пристрою, на якому ввімкнено Tailscale. Так чужий, хто дізнався б пароль, нічого тут не змінить.")));
+    return;
+  }
   if (CTL.blocked) {
     box.replaceChildren(h("p", { class: "nstate" }, T("Запис в інвертор вимкнено")),
       h("p", { class: "hint" }, T`Причина: ${CTL.blocked}. Дозвіл дається лише на комп'ютері зі шлюзом, у файлі config.json; як саме, написано в README. Поради автоматики працюють і без нього.`));
@@ -1972,8 +1977,8 @@ function selIn(opts, value, onval) {
 function modeSeg(part) {
   const now = AD[part].mode ?? CTL.automation.settings[part].mode;
   return h("div", { class: "seg cseg", role: "group", "aria-label": T("Режим") }, ...MODE_L.map(([m, l]) => {
-    const no = m === "auto" && !canWrite() && now !== "auto";
-    const b = h("button", { type: "button", class: m === now ? "on" : null, "aria-pressed": String(m === now), title: no ? T("Спершу дозвольте зміни вгорі сторінки") : null, onclick: () => {
+    const no = CTL.view_only || m === "auto" && !canWrite() && now !== "auto";
+    const b = h("button", { type: "button", class: m === now ? "on" : null, "aria-pressed": String(m === now), title: no && !CTL.view_only ? T("Спершу дозвольте зміни вгорі сторінки") : null, onclick: () => {
       if (m === "off") { AD[part] = {}; act("/api/automation", { [part]: { mode: "off" } }); return; }      // off works at once and never asks
       AD[part].mode = m; if (m === CTL.automation.settings[part].mode) delete AD[part].mode;
       part === "limiter" ? renderLimiter() : renderNight(); liveControl();
@@ -1991,6 +1996,7 @@ function autoSave(part) {
 }
 // the buttons under a card appear with the first change; the fields themselves are not rebuilt, so the typing goes on
 const foot = (part) => { const f = $(`#cf-${part}`); if (f) f.replaceChildren(...[autoSave(part)].filter(Boolean)); };
+const lookOnly = (id) => { if (CTL.view_only) for (const e of $(id).querySelectorAll("input, select")) e.disabled = true; };
 const aNum = (part, k, o) => { const st = CTL.automation.settings[part]; return numIn(o, AD[part][k] !== undefined ? AD[part][k] : st[k], (v) => { if (v === st[k]) delete AD[part][k]; else AD[part][k] = v; foot(part); }); };
 function renderLimiter() {
   const a = CTL.automation, st = a.settings.limiter, mode = AD.limiter.mode ?? st.mode;
@@ -2006,7 +2012,7 @@ function renderLimiter() {
       cRow(T("Крок"), null, aNum("limiter", "step_kw", { lo: 0.5, hi: 5, step: 0.1, unit: T("кВт") }))),
       h("p", { class: "hint" }, STATE?.breaker_a ? T`Струм теж враховується: від 90 % автомата (${nf(STATE.breaker_a)} А) заряд зменшується.` : [T("Щоб враховувати ще й струм, "), h("a", { href: "#settings" }, T("вкажіть автомат на вводі")), "."])].flat()),
     h("div", { id: "cf-limiter" }));
-  foot("limiter");
+  foot("limiter"); lookOnly("#cLimiter");
 }
 function renderNight() {
   const a = CTL.automation, st = a.settings.night, mode = AD.night.mode ?? st.mode, sun = AD.night.sun ?? st.sun;
@@ -2026,7 +2032,7 @@ function renderNight() {
       sun === "forecast" ? h("p", { class: "hint" }, T("Прогноз хмарності дає open-meteo.com. Туди йде лише місце, округлене приблизно до 10 км. Прогноз видно й на сторінці «Зараз». Скільки з цього сонця візьмуть саме ваші панелі, шлюз вчиться на своїй історії за 30 днів. Без інтернету береться середнє за останні 3 дні.")) : null,
       h("div", { id: "cNightAhead" })].filter(Boolean)),
     h("div", { id: "cf-night" }));
-  foot("night"); renderAhead(); loadAhead();
+  foot("night"); lookOnly("#cNight"); renderAhead(); loadAhead();
 }
 // what the next night would be decided on, and how such forecasts came out on past days
 let AHEAD = null, AHEAD_K = "", AHEAD_OPEN = false;
@@ -2060,10 +2066,11 @@ function liveControl() {
   const a = CTL.automation, L = $("#cLimLive"), N = $("#cNightLive"), vs = ["r", "s", "t"].map((p) => V("grid_v_" + p)).filter((x) => x > 50);
   const p = S("ac_chg_power_kw"), st = a.settings.limiter;
   if (L) {
+    const back = a.usual.limiter != null && st.mode !== "auto" ? T` Повертаю звичайні ${nf(a.usual.limiter, 1)} кВт.` : "";
     const fell = a.limiter_mode !== st.mode ? T(" Записувати не дозволено, тому лише поради.") : "";
-    put(L, nb(T`Зараз ${vs.length ? nf(Math.min(...vs)) + T(" В") : T("напруги немає")}, потужність заряду до ${p == null ? "—" : nf(p, 1) + T(" кВт")}${st.mode === "auto" && p < st.max_kw ? T` зі звичайних ${nf(st.max_kw, 1)}` : ""}.${st.mode === "auto" ? T` Змін за добу: ${a.writes_today}.` : ""}${fell}`));
+    put(L, nb(T`Зараз ${vs.length ? nf(Math.min(...vs)) + T(" В") : T("напруги немає")}, потужність заряду до ${p == null ? "—" : nf(p, 1) + T(" кВт")}${st.mode === "auto" && p < st.max_kw ? T` зі звичайних ${nf(st.max_kw, 1)}` : ""}.${st.mode === "auto" ? T` Змін за добу: ${a.writes_today}.` : ""}${back}${fell}`));
   }
-  if (N) { const w = a.window, pl = a.plan; put(N, nb(T`${w ? T`Вікно ${w[0]}–${w[1]}` : T("Вікна заряду немає")}, зараз межа ${a.stop_soc ?? "—"} %.${pl && a.settings.night.mode !== "off" ? T` Останній план: до ${pl.target} % (${pl.sun_kwh != null ? T`сонце ${nf(pl.sun_kwh, 1)} кВт·год` : pl.note}).` : ""}`)); }
+  if (N) { const w = a.window, pl = a.plan; put(N, nb(T`${w ? T`Вікно ${w[0]}–${w[1]}` : T("Вікна заряду немає")}, зараз межа ${a.stop_soc ?? "—"} %.${a.usual.night != null && a.usual.night !== a.stop_soc ? T` Потім повернеться ${a.usual.night} %.` : ""}${pl && a.settings.night.mode !== "off" ? T` Останній план: до ${pl.target} % (${pl.sun_kwh != null ? T`сонце ${nf(pl.sun_kwh, 1)} кВт·год` : pl.note}).` : ""}`)); }
 }
 function cInput(i, f, v) {
   if (!canWrite() || !i.allowed || v == null) return h("b", { class: "cro" }, nb(cVal(f, v)));      // nothing to press: plain text, not a dead field
@@ -2100,13 +2107,13 @@ function askWrite() {
     h("div", { class: "nbtn" }, ok, h("button", { class: "btn ghost", type: "button", onclick: () => d.close() }, T("Ні"))));
   d.showModal();
 }
-const WHO = [T("Записано з застосунку"), T("Повернуто попереднє"), T("Автоматика змінила")], CHECKED = T(" (перевірено зчитуванням)");
+const WHO = [T("Записано з застосунку"), T("Повернуто попереднє"), T("Автоматика змінила"), T("Автоматика повернула")], CHECKED = T(" (перевірено зчитуванням)");
 const cText = (t) => { t = commas(t); for (const w of WHO) if (t.startsWith(w + ": ")) t = t.slice(w.length + 2); return t.endsWith(CHECKED) ? t.slice(0, -CHECKED.length) : t; };
 function renderJournal() {
   const rows = CTL.journal, box = $("#cJournal");
   if (!rows.length) { box.replaceChildren(h("p", { class: "hint" }, T("Звідси ще нічого не змінювали."))); return; }
   box.replaceChildren(...rows.slice(0, 12).map((g) => {
-    const b = g.undo ? h("button", { class: "btn ghost", type: "button", onclick: () => { if (!canWrite()) { say(T("Щоб повернути попередні значення, введіть пароль угорі сторінки."), true); scrollTo({ top: 0, behavior: "smooth" }); return; } if (confirm(T("Повернути попередні значення?\n\n") + g.texts.map(cText).join("\n"))) act("/api/control/undo", { batch: g.batch }).then((ok) => ok && say(T("Попередні значення повернуто"))); } }, T("Повернути")) : null;
+    const b = g.undo && !CTL.view_only ? h("button", { class: "btn ghost", type: "button", onclick: () => { if (!canWrite()) { say(T("Щоб повернути попередні значення, введіть пароль угорі сторінки."), true); scrollTo({ top: 0, behavior: "smooth" }); return; } if (confirm(T("Повернути попередні значення?\n\n") + g.texts.map(cText).join("\n"))) act("/api/control/undo", { batch: g.batch }).then((ok) => ok && say(T("Попередні значення повернуто"))); } }, T("Повернути")) : null;
     const partial = g.partial ? h("p", { class: "bad" }, T("Повернення не завершено. Перевірте") + " " + g.remaining.map(a => "H" + a).join(", ")) : null;
     return h("div", { class: "cj" }, h("time", {}, dt(g.t).slice(0, -3)), h("div", { class: g.ok ? null : "bad" }, ...g.texts.map((t) => h("p", {}, cText(t))), partial, g.undone || g.back || g.source === "auto" ? h("small", {}, g.undone ? T("потім повернуто") : g.back ? T("повернення попередніх значень") : T("автоматика")) : null), b);
   }));
