@@ -147,7 +147,7 @@ class Wizard:
                 await self.gw.use_link(trial, v, ident, held=True)
             self._next_search, self._pause = 0.0, SEARCH_PAUSE
             log.info("the dongle moved from %s to %s", old, host)
-            self.gw.store.add_event(self.gw.store.clock.now(), "link", "dongle_moved", f"Донгл знайдено за новою адресою {host}")
+            self.gw.journal(self.gw.store.clock.now(), "link", "dongle_moved", f"Донгл знайдено за новою адресою {host}")
             return True
         return False
 

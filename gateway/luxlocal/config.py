@@ -2,15 +2,20 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
+from . import files
+
 # config.json, data/ and secrets/ live here. Installed copies (Docker, Windows) keep them apart from the code.
 APP = Path(os.environ.get("LUXLOCAL_HOME") or Path(__file__).resolve().parents[1])
 SECRETS = APP / "secrets"             # login hash and notification keys, created at run time, never in git
 CONFIG_PATH = APP / "config.json"
+
+log = logging.getLogger("luxlocal.config")
 
 
 @dataclass
@@ -73,7 +78,7 @@ def validate(cfg: Config) -> None:
 def load(path: Path = CONFIG_PATH) -> Config:
     cfg = Config()
     if path.exists():
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = files.read_object(path)
         names = {f.name for f in fields(Config)}
         for k, v in data.items():
             if k in names:
@@ -86,8 +91,51 @@ def load(path: Path = CONFIG_PATH) -> Config:
 
 def save(changes: dict, path: Path = CONFIG_PATH):
     """Changes some values in config.json and keeps the rest, also names this version does not know."""
-    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({**data, **changes}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    data = files.read_object(path) if path.exists() else {}
+    files.write(path, json.dumps({**data, **changes}, indent=2, ensure_ascii=False) + "\n")
+    keep_good(path)
+
+
+def good_copy(path: Path) -> Path:
+    return path.parent / "data" / "config.good.json"
+
+
+def keep_good(path: Path = CONFIG_PATH):
+    """A copy of settings that work, for the day config.json is damaged. Never a reason to fail."""
+    try:
+        text, copy = path.read_text(encoding="utf-8-sig"), good_copy(path)
+        if not copy.exists() or copy.read_text(encoding="utf-8", errors="replace") != text:
+            files.write(copy, text)
+    except (OSError, ValueError) as e:
+        log.warning("no copy of %s was made: %s", path.name, e)
+
+
+def load_or_recover(path: Path = CONFIG_PATH) -> tuple[Config, str | None]:
+    """The settings and, when config.json was damaged, a text for the journal.
+
+    Only a file that is not JSON counts as damaged. A wrong value was typed by the owner, who has to see it: ValueError.
+    """
+    try:
+        cfg = load(path)
+    except files.Damaged as e:
+        files.try_set_aside(path, e)
+    else:
+        if path.exists():
+            keep_good(path)
+        return cfg, None
+    try:
+        old = files.read_object(good_copy(path))
+        # the copy may be older than the owner's last word on this, so changing the inverter waits for a new permission
+        old["writes_enabled"] = False
+        text = json.dumps(old, indent=2, ensure_ascii=False) + "\n"
+        files.write(good_copy(path), text)
+        cfg = load(good_copy(path))
+    except (OSError, ValueError) as e:
+        log.error("no usable copy of %s (%s): starting without settings", path.name, e)
+        return Config(), f"Файл {path.name} був пошкоджений, а справної копії немає. Підключіть інвертор знову на сторінці налаштування"
+    try:
+        files.write(path, text)
+    except OSError as e:
+        log.error("%s could not be written again: %s", path.name, e)
+    log.warning("%s taken from its last good copy, writing to the inverter is off", path.name)
+    return cfg, f"Файл {path.name} був пошкоджений. Шлюз узяв останню справну копію; запис в інвертор вимкнено"
