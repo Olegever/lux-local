@@ -220,7 +220,9 @@ async def main():
         if os.environ.get("GITHUB_ACTIONS"):      # readable on the run's page without opening the log
             print("::error title=app test::" + traceback.format_exc()[-3500:].replace("%", "%25").replace("\n", "%0A"))
         shot("failure")
-        print(adb("logcat", "-d", "-t", "200", "AndroidRuntime:E", "chromium:I", "*:S", check=False)[-4000:])
+        # the whole log: why the app went away stands a minute above the end, where the waiting for its page gave up
+        log = adb("logcat", "-d", "AndroidRuntime:E", "chromium:W", "DEBUG:F", "ActivityManager:I", "lmkd:I", "*:S", check=False)
+        print("\n".join([x for x in log.splitlines() if PACKAGE in x or re.search(r" (AndroidRuntime|chromium|DEBUG|lmkd) *:", x) or "WebView" in x][-80:]))
         raise
     finally:
         gw.close()

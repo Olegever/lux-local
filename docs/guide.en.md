@@ -72,7 +72,7 @@ Enter the rating of your main breaker on **System → Settings**. The overload w
 
 | Page | What is there |
 |---|---|
-| **Now** | Energy flow, today's energy, grid phases, power chart, solar forecast. Tap a part of the diagram for details |
+| **Now** | Energy flow with the CT on the grid input and the power of every phase, today's energy, grid phases, power chart, solar forecast. Tap a part of the diagram for details |
 | **Battery** | Charge, limits, every module and its cells |
 | **History → Charts** | From one hour to 7 days. Zoom with the wheel or two fingers |
 | **History → Energy** | Energy by day and the balance of a chosen day |

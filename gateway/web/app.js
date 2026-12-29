@@ -266,7 +266,6 @@ function glyph(k, o = {}) {
 }
 const gi = (k, o = {}) => `<svg class="gi${o.cls ? " " + o.cls : ""}" viewBox="0 0 ${GLYPH[k].b || 48} ${GLYPH[k].b || 48}" aria-hidden="true">${glyph(k, o)}</svg>`;
 const LOW_SOC = 10;                                        // at or below this charge the battery is drawn in the colour of an alarm
-const batIcon = (soc) => (soc == null ? { role: "off" } : { soc: Math.round(soc), role: soc <= LOW_SOC ? "alarm" : "battery" });
 for (const e of document.querySelectorAll("[data-gi]")) e.insertAdjacentHTML("afterbegin", gi(e.dataset.gi));
 // ---------- energy flow ----------
 // "2,7 кВт" -> 2,7 and a lighter unit
@@ -278,64 +277,141 @@ const mark = (l, c) => (isPh(l) ? h("i", { class: "pb pb-" + l }, l) : h("i", { 
 const phL = (p) => mark(p.toUpperCase());
 const vCls = (v) => { const lim = LIM(); return v == null ? "" : v < lim.dead ? "bad" : v < lim.low + lim.hyst || v > lim.high ? "warn" : ""; };
 
-// The scheme is built once per width; a new reading only changes texts, icons and lines, so that a tap, the focus and the running dots
-// survive it. One unit is one pixel, so the texts keep their size. EPS stands under the inverter that feeds it, GRID on a branch between
-// the inverter and the grid. A phone has the figures under the tiles; a wide panel has those of EPS and GRID beside them.
+// The scheme is built once per width; a new reading only changes texts, drawings and wires, so that a tap, the focus and the running
+// light survive it. One unit is one pixel, so the texts keep their size. The devices are drawn (ART), the wires are cables: one for the
+// sun and the battery, three for the grid side, a phase each, in the colours the phases have on the charts. EPS stands under the inverter
+// that feeds it, GRID on a tap between the inverter and the grid, the CT holds the three wires where the grid comes in.
 let FG = null;
-const OBJ = [["sun", T("Сонце")], ["bat", T("Батарея")], ["inv", T("Інвертор")], ["grid", T("Мережа")], ["eps", "EPS"], ["load", "GRID"]];
-const PIC = { bat: "battery", inv: "inverter", load: "gridload" };
-function buildFlow() {
-  const W = Math.min(524, Math.round($("#flow").clientWidth)); if (!W) return false;
-  if (FG?.W === W) return true;
-  const big = W >= 470, t = big ? 72 : W < 300 ? 52 : 56, a = t / 2, e = 2, r = big ? 5 : 4.5, z = big ? { nm: 16, num: 38, cap: 44, row: 19, gap: 12 } : { nm: 15, num: 34, cap: 38, row: 17.5, gap: 10 };
-  const L = big ? 48 : 30 + Math.max(0, W - 312) * 0.1, R = big ? W - 40 : W - L, jx = big ? W - 130 : L + (R - L) * (W < 300 ? 0.706 : 0.698), cx = big ? jx - 176 : L + (R - L) * (W < 300 ? 0.31 : 0.326);
-  // the tops of the three rows; under the battery and the grid stand three more lines
-  const y1 = big ? 2 : 5, y2 = y1 + t + (big ? 34 : 30), y3 = y2 + t + z.cap + z.row * 3 + (big ? 14 : 3), H = y3 + (big ? 106 : t + z.cap + z.row * 3 + 5), m2 = y2 + a;
-  const svg = s("svg", { class: "flow" + (big ? " big" : ""), viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": T("Потоки енергії"), style: `max-width:${W}px` });
-  svg.innerHTML = `<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M2 1 8 5 2 9" fill="none" class="ar" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>`;
-  // every wire with its way there and back; a way that ends at the branch has no arrow head there, the next one carries it on
-  const way = { sun: [`M${cx} ${y1 + t + 4}V${y2 - e}`], bat: [`M${L + a + e} ${m2}H${cx - a - e}`, `M${cx - a - e} ${m2}H${L + a + e}`], grid: [`M${R - a - e} ${m2}H${jx + r}`, `M${jx + r} ${m2}H${R - a - e}`], inv: [`M${jx - r} ${m2}H${cx + a + e}`, `M${cx + a + e} ${m2}H${jx - r}`],
-    eps: [`M${cx} ${y2 + t + z.cap + 5}V${y3 - e}`], load: [`M${jx} ${m2 + r}V${y3 - e}`] };
-  const wire = {}, node = {}, open = { grid: [1, 0], inv: [0, 1] };
-  for (const k in way) { const x = (wire[k] = { way: way[k], open: open[k], g: s("g", { id: "w-" + k }), fl: s("path", { class: "fl" }), dot: s("path", { class: "dot" }) }); x.g.append(x.fl, x.dot); svg.append(x.g); }
-  const knot = s("circle", { class: "knot", id: "knot", cx: jx, cy: m2, r }); svg.append(knot);
-  const at = { sun: [cx, y1], bat: [L, y2], inv: [cx, y2], grid: [R, y2], eps: [cx, y3], load: [jx, y3] }, ic = (t * 54) / 78, hw = big ? 46 : Math.min(42, (jx - cx) / 2);
-  for (const [k, name] of OBJ) {
-    const [x, y] = at[k], load = k === "eps" || k === "load", beside = k === "sun" || (big && load), n = (node[k] = { k: "", beside, step: z.row });
-    n.g = s("g", { class: "nd", id: "n-" + k, transform: `translate(${x},${y})`, tabindex: 0, role: "button", "aria-haspopup": "dialog" });
-    n.pic = s("g", { transform: `translate(${-ic / 2},${(t - ic) / 2}) scale(${ic / 48})` });
-    n.t = s("g", { transform: beside ? `translate(${a + z.gap},0)` : `translate(0,${t})`, "text-anchor": beside ? "start" : "middle" });
-    n.num = s("text", { class: "num" }); n.v = s("tspan"); n.un = s("tspan", { class: "un", dx: 3 }); const nm = s("text", { class: "nm", y: k === "sun" ? (big ? 15 : 11) : z.nm }, name);
-    if (k === "sun") { nm.append(s("tspan", { class: "num", dx: 8 })); n.num = nm.lastChild; n.num.append(n.v, n.un); } else { n.num.setAttribute("y", z.num); n.num.append(n.v, n.un); }
-    n.t.append(nm); if (k !== "sun") n.t.append(n.num);
-    // the lines under the figure: phases, strings or the state of the battery
-    n.rows = k === "inv" ? [] : (k === "sun" ? ["PV1", "PV2", "PV3"] : k === "bat" ? ["", "", ""] : ["R", "S", "T"]).map((l, i) => {
-      const y = k === "sun" ? (big ? 37 : 30) + i * z.row : z.cap + z.row * (i + 1) - 4, q = { g: s("g", { transform: `translate(0,${y})`, "text-anchor": "start" }) };
-      if (k === "bat") { q.v = s("text", { class: "nm", "text-anchor": "middle" }); q.g.append(q.v); }
-      else { q.l = s("text", { class: k === "sun" ? "nm" : "ph" + l }, l); q.v = s("text", { class: "rv", "text-anchor": "end" }); q.u = s("text", { class: "ru" }); q.g.append(q.l, q.v, q.u); if (k === "sun") { q.v2 = s("text", { class: "rv", "text-anchor": "end" }); q.u2 = s("text", { class: "ru" }, T("В")); q.g.append(q.v2, q.u2); } }
-      n.t.append(q.g); return q; });
-    const box = k === "sun" ? [-a - 4, -3, W - cx + a + 4, y2 - y1 - 6] : beside ? [-a - 6, -4, a * 2 + 102, 110] : [-hw, -3, hw * 2, t + z.cap + (n.rows.length ? z.row * 3 + 4 : 3) + 3];
-    n.g.append(s("rect", { class: "hit", x: box[0], y: box[1], width: box[2], height: box[3], rx: 10 }), s("rect", { class: "tile", x: -a, y: 0, width: t, height: t, rx: (t * 20) / 78 }), n.pic, n.t);
-    // why GRID has no figures: no supply or no data; beside its tile, under it on a wide panel. That GRID is worked out is said in its details
-    if (k === "load") { n.note = [0, 1].map((i) => s("text", { class: "nm note", x: big ? 0 : a + 6, y: big ? t + 15 + i * 15 : a - 2 + i * 15, "text-anchor": big ? "middle" : "start" })); n.g.append(...n.note); }
-    n.g.addEventListener("click", () => openSheet(k)); svg.append(n.g);
+const OBJ = [["sun", T("Сонце")], ["bat", T("Батарея")], ["inv", T("Інвертор")], ["ct", "CT"], ["grid", T("Мережа")], ["eps", "EPS"], ["load", "GRID"]];
+// drawings on a field of 96, light from the upper left; o.off: no energy, o.bad: something is wrong, o.soc and o.n: charge and modules
+const FRAME = 'fill="url(#ar-case)" stroke="var(--ar-edge)"', SHADE = 'fill="var(--ar-shade)"';
+const ART = {
+  sun(o) {
+    const at = (u, v) => `${(24 - 16 * v + 64 * u).toFixed(1)} ${(34 + 44 * v).toFixed(1)}`, quad = (a, b, c, d) => `M${at(a, c)}L${at(b, c)}L${at(b, d)}L${at(a, d)}z`;
+    const cells = [1, 2, 3].map((i) => `M${at(i / 4, 0)}L${at(i / 4, 1)}`).join("") + [1, 2].map((i) => `M${at(0, i / 3)}L${at(1, i / 3)}`).join("");
+    const rays = o.off ? "" : [...Array(10)].map((_, i) => { const x = Math.cos(i * 0.6283), y = Math.sin(i * 0.6283); return `M${(68 + x * 18).toFixed(1)} ${(22 + y * 18).toFixed(1)}L${(68 + x * 23).toFixed(1)} ${(22 + y * 23).toFixed(1)}`; }).join("");
+    return `<path d="${rays}" stroke="var(--i-sun-1)" stroke-width="3" stroke-linecap="round"/><circle cx="68" cy="22" r="13" fill="${o.off ? "var(--wire)" : "url(#ar-sun)"}"/><path d="M14 90h56l14-6H28z" ${SHADE}/><path d="M34 70v19M64 70v19" stroke="var(--ar-steel2)" stroke-width="3.5"/>
+      <path d="${quad(0, 1, 0, 1)}" fill="url(#ar-pv)" stroke="var(--ar-case2)" stroke-width="3" stroke-linejoin="round"/><path d="${cells}" stroke="#9fc0ee" stroke-opacity=".55"/><path d="M${at(0.08, 0.05)}L${at(0.42, 0.05)}L${at(0.12, 0.95)}L${at(0.04, 0.95)}z" fill="#fff" opacity=".13"/>`;
+  },
+  inv(o) {
+    const lamp = o.bad ? "#ff5a4d" : o.off ? "#697381" : "#54e0a4";
+    return `<rect x="23" y="8" width="58" height="80" rx="6" ${SHADE}/><rect x="19" y="4" width="58" height="78" rx="6" ${FRAME}/><path d="M19 56h58v20a6 6 0 0 1-6 6H25a6 6 0 0 1-6-6z" fill="url(#ar-dark)"/><path d="M71 5v51" stroke="var(--ar-edge)" stroke-opacity=".5"/><rect x="33" y="17" width="26" height="18" rx="2.5" fill="#12181f"/>
+      <path d="${o.bad ? "M46 20.5v7.5M46 31.4v.1" : o.off ? "M37 26h18" : "M36.500 28l4-5 4 3 4-5 6.500 5"}" fill="none" stroke="${lamp}" stroke-width="${o.bad ? 3 : 1.7}" stroke-linejoin="round" stroke-linecap="round"/><g fill="${lamp}"><circle cx="40" cy="43" r="1.7"/><circle cx="46" cy="43" r="1.7"/></g><circle cx="52" cy="43" r="1.7" fill="var(--ar-edge)"/>
+      ${[27, 36, 45, 54, 63].map((x) => `<rect x="${x}" y="82" width="6" height="7" rx="1.5" fill="url(#ar-dark)"/><path d="M${x} 85h6" stroke="#697381"/>`).join("")}<path d="M27 64h42M27 69h42" stroke="#59636f" stroke-width="1.5"/>`;
+  },
+  bat(o) {
+    const k = Math.min(4, Math.max(1, o.n || 2)), mh = (70 - 3 * (k - 1)) / k, fill = o.soc == null ? 0 : (67 * Math.max(4, Math.min(100, o.soc))) / 100;
+    const unit = (_, i) => { const y = 11 + i * (mh + 3), rows = Math.max(1, Math.min(4, Math.floor((mh - 13) / 5))); return `<rect x="39" y="${y.toFixed(1)}" width="33" height="${mh.toFixed(1)}" rx="3" fill="url(#ar-dark)"/><path d="${[...Array(rows)].map((_, r) => `M45 ${(y + 6 + r * 4).toFixed(1)}h21`).join("")}" stroke="#69737f" stroke-width="1.5"/><rect x="48" y="${(y + mh - 8).toFixed(1)}" width="13" height="3.6" rx="1.8" fill="#8a95a3"/><circle cx="67" cy="${(y + mh - 6).toFixed(1)}" r="1.5" fill="${o.soc == null ? "#697381" : "#54e0a4"}"/>`; };
+    return `<rect x="21" y="8" width="62" height="84" rx="6" ${SHADE}/><path d="M24 88v4M72 88v4" stroke="var(--ar-steel2)" stroke-width="5"/><rect x="17" y="4" width="62" height="84" rx="6" ${FRAME}/><rect x="24" y="11" width="9" height="70" rx="4.5" fill="#1d232b"/>
+      ${fill ? `<rect x="25.5" y="${(79.5 - fill).toFixed(1)}" width="6" height="${fill.toFixed(1)}" rx="${Math.min(3, fill / 2).toFixed(1)}" fill="url(#ar-${o.bad ? "alarm" : "green"})"/>` : ""}${[...Array(k)].map(unit).join("")}`;
+  },
+  grid(o) {
+    const c = o.bad ? "var(--bad)" : o.off ? "var(--ar-off)" : "url(#ar-steel)", ends = [[20, 21], [76, 21], [11, 36], [85, 36], [23, 50], [73, 50]];
+    return `<path d="M22 92h56l-8-4H30z" ${SHADE}/><g fill="none" stroke="${c}" stroke-linejoin="round" stroke-linecap="round"><path stroke-width="2.8" d="M32 90 43 40 45.500 5h5L53 40l11 50"/><path stroke-width="2.2" d="M45 14 20 21h56L51 14M44 28 11 36h74L52 28M43 43l-20 7h50l-20-7"/><path stroke-width="1.5" d="M45 14l7 7-8 7 9 8-10 7 12 9-15 11 19 13-23 14M51 14l-7 7 8 7-9 8 10 7-12 9 15 11-19 13 23 14M41 50h14M38 62h20M35 76h26"/></g>
+      <path d="${ends.map(([x, y]) => `M${x} ${y}v8`).join("")}" stroke="var(--ar-steel2)" stroke-width="1.5"/><path d="${ends.map(([x, y]) => `M${x - 2.5} ${y + 3}h5M${x - 2.5} ${y + 6}h5`).join("")}" stroke="${o.bad ? c : "#a5563a"}" stroke-width="2"/>`;
+  },
+  eps(o) {
+    return `<rect x="15" y="15" width="72" height="72" rx="10" ${SHADE}/><rect x="11" y="11" width="72" height="72" rx="10" ${FRAME}/><circle cx="47" cy="47" r="27" fill="url(#ar-dish)" stroke="var(--ar-edge)"/><circle cx="47" cy="47" r="21" fill="url(#ar-case)"/><g fill="#20262d"><circle cx="37.5" cy="47" r="3.8"/><circle cx="56.5" cy="47" r="3.8"/></g><path d="M47 23.500v5M47 65.500v5" stroke="#9a7b35" stroke-width="4"/>
+      <path d="M76 58l14 5v10c0 8-6 13-14 16-8-3-14-8-14-16V63z" fill="${o.off ? "var(--ar-off)" : "url(#ar-green)"}" stroke="var(--card)" stroke-width="2.5"/><path d="M78 65l-7 10h5l-2 8 8-11h-5z" fill="#fff"/>`;
+  },
+  load(o) {
+    const win = [[26, 48], [56, 48]].map(([x, y]) => `<rect x="${x}" y="${y}" width="15" height="14" rx="1.5" fill="${o.off ? "#75808f" : "#ffc94d"}" stroke="var(--ar-case1)" stroke-width="2"/><path d="M${x + 7.5} ${y}v14M${x} ${y + 7}h15" stroke="var(--ar-case1)" stroke-width="1.5"/>`).join("");
+    return `<path d="M16 90h72l-6-5H22z" ${SHADE}/><path d="M64 14h9v20h-9z" fill="var(--ar-steel2)"/><path d="M18 42 48 17l30 25v46H18z" fill="url(#ar-case)"/><path d="M62 30l16 12v46H62z" ${SHADE}/><path d="M6 47 48 11l42 36-5 5.500L48 21 11 52.500z" fill="url(#ar-dark)"/>${win}<path d="M41 88V70a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v18z" fill="#8a5a3a"/><circle cx="52.5" cy="79" r="1.3" fill="#ffe2a0"/>`;
   }
-  FG = { W, wire, node, svg, knot }; $("#flow").replaceChildren(svg); return true;
+};
+const batArt = () => { const soc = V("soc"); return { soc: soc == null ? null : Math.round(soc), n: V("bat_count"), bad: soc != null && soc <= LOW_SOC }; };
+const ART_DEFS = [["case", "var(--ar-case1)", "var(--ar-case2)"], ["dish", "var(--ar-case2)", "var(--ar-case1)"], ["dark", "#3d444e", "#1f242b"], ["pv", "#2d62ad", "#122a52"], ["sun", "#ffd968", "#f59a0b"], ["green", "#4ee0a2", "#0f9a60"], ["alarm", "#ff8a6b", "#d92d20"], ["steel", "var(--ar-steel1)", "var(--ar-steel2)"], ["ct", "#5b93f5", "#1c449c"]]
+  .map(([k, a, b]) => `<linearGradient id="ar-${k}" x1="0" y1="0" x2="1" y2="1"><stop style="stop-color:${a}"/><stop offset="1" style="stop-color:${b}"/></linearGradient>`).join("");
+document.querySelector("svg.defs > defs").insertAdjacentHTML("beforeend", ART_DEFS);
+// where everything stands. A phone: the figures of EPS and GRID under them. A wide panel: beside them, and amperes at the CT
+function places(W) {
+  if (W >= 540) {
+    const u = (W - 540) / 120, amps = W >= 600, t = 80 + 12 * u, R = W - 46 - 8 * u, v = R + 11, am = amps ? v - 60 - 6 * u : null, w = (amps ? am - 60 : v - 62), tx = w - 66, j = tx - 18;
+    return { big: true, t, L: t / 2 + 4 + 6 * u, c: j - 160 - 26 * u, j, k: (tx + w + 17) / 2 + (amps ? 6 : 0), R, tx, w, am, v, e: 8, sw: 1.25, z: 1.25, row: 20, nm: 19, num: 43, y1: 4, g1: 38, g2: 20 };
+  }
+  const x = Math.max(0, W - 360), t = Math.min(64, 42 + (W - 298) * 0.34), R = W - 34, v = W - 14, w = v - 58 - x * 0.05, tx = w - 63, j = tx - 15 - x * 0.3;
+  return { t, L: t / 2 + 2 + x * 0.08, c: j - 89 - x * 0.2, j, k: Math.min((tx + w + 17) / 2 + 2, R - t / 2 - 13), R, tx, w, am: null, v, e: 5.5, sw: 1, z: 0.95, row: 17.5, nm: 15, num: 34, y1: 2, g1: 28, g2: 15 };
 }
-// three lines of a tile: [value, unit, class, second value]; the figures end on one line, the block stands under the middle of the tile
-const rowW = (x) => [...x].reduce((a, c) => a + (/\d/.test(c) ? 7.8 : /[ \u00a0,−]/.test(c) ? 4 : 14), 0);
-function setRows(n, rows) {
-  const w = Math.max(...rows.map((x) => rowW(x[0]))), uw = rows.some((x) => x[1].length > 1) ? 17 : 9, x0 = n.beside ? 0 : -(17 + w + 4 + uw) / 2, at = (e, x) => { x = x.toFixed(1); if (e.getAttribute("x") !== x) e.setAttribute("x", x); };
-  rows.forEach(([v, u, c = "", v2], i) => { const q = n.rows[i], end = q.v2 ? 72 : x0 + 17 + w; put(q.v, v); put(q.u, u); const cl = "rv " + c; if (q.v.getAttribute("class") !== cl) q.v.setAttribute("class", cl); at(q.l, x0); at(q.v, end); at(q.u, end + 4); if (q.v2) { put(q.v2, v2); at(q.v2, 124); at(q.u2, 128); } });
-}
-// more power, faster dots; the pace changes in steps, so that they do not jump at every reading
-const pace = (w) => (w < 700 ? 1.2 : w < 2500 ? 0.85 : w < 6000 ? 0.6 : 0.45) + "s";
-function setWire(k, w) {
-  const e = FG.wire[k], on = Math.abs(w) > 30, i = on && w < 0 ? 1 : 0, d = e.way[i], c = on ? "on" : "", put = (el, a, v) => { if (el.getAttribute(a) !== v) el.setAttribute(a, v); };
-  put(e.g, "class", c); put(e.fl, "d", d); put(e.dot, "d", d); if (on && !e.open?.[i]) put(e.fl, "marker-end", "url(#arr)"); else e.fl.removeAttribute("marker-end"); if (on && e.p !== pace(Math.abs(w))) e.dot.style.animationDuration = e.p = pace(Math.abs(w));
-  return on;
+function buildFlow() {
+  const real = Math.min(660, Math.round($("#flow").clientWidth)); if (!real) return false;
+  if (FG?.real === real) return true;
+  const W = Math.max(298, real), p = places(W), { big, t, L, c, j, k: ctX, R, e, row, nm } = p, a = t / 2;
+  const y1 = p.y1, y2 = y1 + t + p.g1, m = y2 + a, yb = y2 + t, y3 = yb + p.num + row * 3 + p.g2, H = big ? y3 + t + 32 : y3 + t + p.num + row * 3 + 6;
+  const svg = s("svg", { class: "flow" + (big ? " big" : ""), viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": T("Потоки енергії"), style: `max-width:${W}px` });
+  // a wire: its two ends, the first is where the energy above zero comes from; ph: three wires side by side, each with its own direction
+  const wire = {}, cables = s("g"), lights = s("g"), tags = s("g"); svg.append(cables, lights);
+  const run = (k, x1, ya, x2, yb2, o = {}) => {
+    const down = x1 === x2, x = (wire[k] = { li: [], ends: [[x1, ya], [x2, yb2]], down, open: o.open || [0, 0] });
+    for (const i of o.ph ? [0, 1, 2] : [null]) {
+      const d = i == null ? 0 : (i - 1) * e, P = (n) => (down ? `${x1 - d} ${n ? yb2 : ya + (o.tap ? d : 0)}` : `${n ? x2 : x1} ${ya + d}`), li = { way: [`M${P(0)}L${P(1)}`, `M${P(1)}L${P(0)}`], g: s("g"), dot: s("path", { class: "dot" }) };
+      li.g.append(s("path", { class: "fl" + (i == null ? " dc" : " f" + "RST"[i]), d: li.way[0] }), s("path", { class: "hi", d: li.way[0], transform: down ? "translate(-1,0)" : "translate(0,-1)" })); li.i = i; li.l = s("g"); li.l.append(li.dot);
+      if (o.tap) { li.tap = s("circle", { class: "tap f" + "RST"[i], cx: x1 - d, cy: ya + d, r: big ? 3.6 : 2.8 }); }
+      cables.append(li.g); lights.append(li.l); x.li.push(li);
+    }
+    x.tag = s("g", { class: "tag" }); x.tag.append(s("circle", { r: big ? 9.5 : 7.5 }), s("path", { d: big ? "M-2-4.500 2.500 0-2 4.500" : "M-1.500-3.500 2 0-1.500 3.500" })); x.back = big ? 9 : 7; tags.append(x.tag);
+  };
+  run("sun", c, y1 + t - t * 0.06, c, y2 + t * 0.03); run("bat", L + a * 0.72, m, c - a * 0.6, m);
+  run("load", j, m, j, y3 + t * 0.1, { ph: 1, tap: 1 }); run("inv", j, m, c + a * 0.6, m, { ph: 1, open: [0, 1] }); run("grid", R - a * 0.62, m, j, m, { ph: 1, open: [1, 0] }); run("eps", c, yb - t * 0.08, c, y3 + t * 0.1, { ph: 1 });
+  for (const l of wire.load.li) svg.append(l.tap);
+  const node = {}, at = { sun: [c, y1], bat: [L, y2], inv: [c, y2], ct: [ctX, y2], grid: [R, y2], eps: [c, y3], load: [j, y3] };
+  const txt = (g, x, y, cls, anchor, v = "") => { const el = s("text", { x: x.toFixed(1), y: y.toFixed(1), class: cls, "text-anchor": anchor }, v); g.append(el); return el; };
+  const figure = (g, x, y, anchor) => { const num = txt(g, x, y, "num", anchor), v = s("tspan"), un = s("tspan", { class: "un", dx: 3 }); num.append(v, un); return { num, v, un }; };
+  // figures that end on one line: x is where the number ends, the unit follows
+  const cell = (g, x, y) => ({ v: txt(g, x, y, "rv", "end"), u: txt(g, x + 3.5, y, "ru", "start") });
+  // the letter of a phase with a piece of its wire: the same colour as on the wires and the charts
+  const letter = (g, x, y, i) => { g.append(s("path", { class: "ph-w f" + "RST"[i], d: `M${x + 1.5} ${y - 9}v8` })); txt(g, x + 6, y, "ph-l", "start", "RST"[i]); };
+  for (const [k, name] of OBJ) {
+    const [x, y] = at[k], n = (node[k] = { k: "", rows: [] }), side = big && (k === "eps" || k === "load"), g = (n.g = s("g", { class: "nd", id: "n-" + k, tabindex: 0, role: "button", "aria-haspopup": "dialog" }));
+    let box;
+    if (k === "sun") {
+      const x0 = x + a + (big ? 16 : 10), y0 = y + (big ? 17 : 12), nmT = txt(g, x0, y0, "nm", "start", name); n.num = s("tspan", { class: "num", dx: 8 }); n.v = s("tspan"); n.un = s("tspan", { class: "un", dx: 3 }); n.num.append(n.v, n.un); nmT.append(n.num);
+      n.rows = [0, 1, 2].map((i) => { const yy = y0 + (big ? 23 : 18) + i * row; txt(g, x0, yy, "nm", "start", "PV" + (i + 1)); return [cell(g, x0 + (big ? 80 : 72), yy), cell(g, x0 + (big ? 138 : 126), yy)]; });
+      box = [x - a - 4, y - 2, a * 2 + (big ? 178 : 150), t + 4];
+    } else if (side || k === "eps" || k === "load") {
+      const x0 = side ? x + a + 12 : x - 38, ty = side ? y - 4 : y + t, base = ty + p.num - (side ? 4 : 0); txt(g, side ? x0 : x, ty + (side ? 17 : nm), "nm", side ? "start" : "middle", name); Object.assign(n, figure(g, side ? x0 : x, base, side ? "start" : "middle"));
+      n.rows = [0, 1, 2].map((i) => { const yy = base + row * (i + 1); letter(g, x0, yy, i); return [cell(g, x0 + 59, yy)]; });
+      box = side ? [x - a - 4, y - 6, t + 98, t + 14] : [x - 39, y - 2, 78, H - y + 2];
+    } else if (k === "bat") {
+      txt(g, x, yb + nm, "nm", "middle", name); Object.assign(n, figure(g, x, yb + p.num, "middle")); n.rows = [0, 1, 2].map((i) => txt(g, x, yb + p.num + row * (i + 1), "nm", "middle"));
+      box = [Math.max(0, x - a - 6), y - 2, a * 2 + 10, t + p.num + row * 3 + 8];
+    } else if (k === "inv") {
+      const x0 = x + (big ? 18 : 12); txt(g, x0, yb + nm, "nm", "start", name); Object.assign(n, figure(g, x0, yb + p.num, "start")); box = [x - a, y - 2, a + (big ? 96 : 72), t + p.num + 8];
+    } else {
+      const left = k === "ct" && !big; txt(g, x, yb + nm, "nm", "middle", name); Object.assign(n, figure(g, left ? p.tx + 1 : x, yb + p.num, left ? "start" : "middle"));
+      n.rows = [0, 1, 2].map((i) => { const yy = yb + p.num + row * (i + 1); if (k === "grid") return [cell(g, p.v, yy)]; letter(g, p.tx, yy, i); return [cell(g, p.w, yy), ...(p.am ? [cell(g, p.am, yy)] : [])]; });
+      const from = k === "ct" ? p.tx - 3 : p.v - 32, to = k === "ct" ? p.v - 32 : W; box = [from, y - 2, to - from, t + p.num + row * 3 + 8];
+    }
+    if (k === "ct") {
+      // the far half of the ring stands behind the wires, the near half in front of them, so the wires go through it
+      const tr = `translate(${x.toFixed(1)},${m}) scale(${p.z})`, far = s("g", { transform: tr }); far.innerHTML = '<path d="M0-15A7 15 0 0 1 0 15" fill="none" stroke="#1b2a4a" stroke-width="8"/>'; svg.insertBefore(far, cables);
+      n.pic = s("g", { transform: tr }); n.pic.innerHTML = '<path d="M0-15A7 15 0 0 0 0 15" fill="none" stroke="url(#ar-ct)" stroke-width="8"/><path d="M-3-12.500A6 13 0 0 0-3 12.500" fill="none" stroke="#a9c8ff" stroke-opacity=".7" stroke-width="1.3"/><rect x="-7" y="-23" width="14" height="9" rx="2.5" fill="url(#ar-ct)"/><rect x="-5" y="13" width="10" height="7" rx="2" fill="#1b2a4a"/>';
+      g.append(s("path", { class: "lead", d: `M${x.toFixed(1)} ${m + 19 * p.z}V${yb + nm - 13}` }));
+    } else n.pic = s("g", { transform: `translate(${x - a},${y}) scale(${t / 96})` });
+    g.prepend(s("rect", { class: "hit", x: box[0], y: box[1], width: box[2], height: box[3], rx: 10 }), n.pic);
+    // why GRID has no figures: no supply or no data. That GRID is worked out is said in its details
+    if (k === "load") n.note = [0, 1].map((i) => txt(g, big ? x : x + 42, big ? y + t + 15 + i * 15 : y + a - 2 + i * 15, "nm note", big ? "middle" : "start"));
+    g.addEventListener("click", () => openSheet(k)); svg.append(g);
+  }
+  svg.append(tags); FG = { real, W, p, wire, node, svg }; $("#flow").replaceChildren(svg); return true;
 }
 const put = (e, v) => { if (e.textContent !== v) e.textContent = v; };
+const attr = (el, a, v) => { if (el.getAttribute(a) !== v) el.setAttribute(a, v); };
+// figures of a node: per line [value, unit, class] for every column
+function setRows(n, rows) { rows.forEach((l, i) => l.forEach(([v, u, c = ""], x) => { const q = n.rows[i][x]; if (!q) return; put(q.v, v); put(q.u, u); attr(q.v, "class", ("rv " + c).trim()); })); }
+// more power, faster light; the pace changes in steps, so that it does not jump at every reading
+const pace = (w) => (w < 700 ? 1.6 : w < 2500 ? 1.15 : w < 6000 ? 0.8 : 0.6) + "s";
+// w: the whole power, above zero = from the first end to the second; by: the same per phase, a wire each, thicker with more power
+function setWire(k, w, by) {
+  const x = FG.wire[k], on = Math.abs(w) > 30, back = on && w < 0 ? 1 : 0;
+  x.li.forEach((li) => {
+    const v = by ? by[li.i] : w, go = Math.abs(v) > 30, way = li.way[go && v < 0 ? 1 : 0], size = by ? FG.p.sw * (go ? Math.min(5, 2.4 + Math.abs(v) / 1500) : 1.7) : FG.p.sw * 6.5;
+    attr(li.g, "class", go ? "on" : ""); attr(li.l, "class", go ? "on" : ""); attr(li.g.firstChild, "stroke-width", size.toFixed(1)); attr(li.dot, "d", way); attr(li.dot, "stroke-width", Math.max(1.3, size * 0.42).toFixed(1));
+    if (go && li.p !== pace(Math.abs(v))) li.dot.style.animationDuration = li.p = pace(Math.abs(v)); if (li.tap) attr(li.tap, "class", `tap f${"RST"[li.i]}${go ? " on" : ""}`);
+  });
+  const [ex, ey] = x.ends[1 - back], [sx, sy] = x.ends[back], len = Math.hypot(ex - sx, ey - sy), ux = (ex - sx) / len, uy = (ey - sy) / len, off = { sun: 0.1, bat: back ? 0.13 : 0.04, load: 0.12, inv: 0.05, grid: 0.13, eps: 0.22 }[k] * FG.p.t + x.back;
+  attr(x.tag, "class", on && !x.open[back] ? "tag on" : "tag"); attr(x.tag, "transform", `translate(${(ex - ux * off).toFixed(1)},${(ey - uy * off).toFixed(1)}) rotate(${Math.round((Math.atan2(uy, ux) * 180) / Math.PI)})`);
+  return on;
+}
 // Where the energy really goes. EPS hangs on the inverter, GRID on the branch between the inverter and the grid, so what flows between
 // the inverter and the branch is the balance there: what comes from the grid less what GRID takes. Above zero it goes to the inverter
 // (EPS, the charge), below zero it comes from it (the battery or the sun feeds GRID or is given to the grid).
@@ -349,31 +425,33 @@ function fedBy(n, k) {
   const F = flowOf(n), own = [n.pv > 30 ? T("сонце") : "", F.bat > 30 ? T("батарея") : ""], grid = F.net > 30, l = k === "load" ? [grid ? T("мережа") : "", ...(F.toInv < -30 ? own : [])] : [...own, grid && F.toInv > 30 ? T("мережа") : ""];
   return l.filter(Boolean).join(T(" і ")) || "—";
 }
+// what the CT on the grid input reads on a phase: above zero it is drawn from the grid, below zero given to it
+const ctW = (p) => { const i = V("import_w_" + p), e = V("export_w_" + p); return i == null && e == null ? null : (i || 0) - (e || 0); };
 function renderFlow(n) {
   if (!buildFlow()) return;
   n.epsOk = sum("eps_w_r", "eps_w_s", "eps_w_t") != null; const F = flowOf(n), N = FG.node, none = V("soc") == null && !n.ph.some((p) => p.v != null), soc = V("soc"), low1 = soc != null && soc <= n.resFloor + 5, fault = (STATE.alarms || []).some((a) => codeInfo(a).severity === "fault"), lim = LIM();
-  const pic = (k, o) => { const key = JSON.stringify(o); if (N[k].k !== key) { N[k].k = key; N[k].pic.innerHTML = glyph(PIC[k] || k, o); } };
-  const num = (k, w, txt, cls) => { if (none) [txt, cls] = ["—", "off"]; const [a, b = ""] = txt ? (/[°%]C?$/.test(txt) ? txt.split(" ") : [txt]) : pw(w).split(" "); put(N[k].v, a); put(N[k].un, b); N[k].num.setAttribute("class", `num ${cls || (Math.abs(w) > 30 || txt ? "" : "off")}${a.length > 8 ? " long" : ""}`); if (k === "grid") N[k].num.setAttribute("x", a.length > 8 ? -10 : 0); };
-  // an icon has its colours only while its energy goes; red is only for what is wrong, and a word under the icon says what
-  const lit = (on, bad) => ({ role: bad && !none ? "alarm" : on ? undefined : "off" });
+  const pic = (k, o) => { const key = JSON.stringify(o); if (N[k].k !== key) { N[k].k = key; N[k].pic.innerHTML = ART[k](o); } };
+  const num = (k, w, txt, cls) => { if (none) [txt, cls] = ["—", "off"]; const [a, b = ""] = txt ? (/ (°C|%|\S*[ГH]\S+)$/.test(txt) ? txt.split(" ") : [txt]) : pw(w).split(/ (?=\D+$)/); put(N[k].v, a); put(N[k].un, b); attr(N[k].num, "class", `num ${cls || (Math.abs(w) > 30 || txt ? "" : "off")}${a.length > 8 ? " long" : ""}`); if (k === "grid") attr(N[k].num, "x", (FG.p.R - (a.length > 8 && !FG.p.big ? 10 : 0)).toFixed(1)); };
   // one phase or string: watts, from ten thousand in kilowatts, so that the line keeps its width
-  const cell = (w) => (w == null ? ["—", T("Вт")] : Math.abs(w) >= 9999.5 ? [nf(w / 1000, 1), T("кВт")] : [nf(w), T("Вт")]);
-  const pvs = [1, 2, 3].map((i) => [...cell(V(`pv${i}_w`)), "", nf(V(`pv${i}_v`))]);
-  pic("sun", lit(n.pv > 30)); num("sun", n.pv, sum("pv1_w", "pv2_w", "pv3_w") == null ? "—" : ""); setRows(N.sun, pvs);
+  const cell = (w) => (w == null || Number.isNaN(w) ? ["—", T("Вт")] : [(w < 0 ? "−" : "") + (Math.abs(w) >= 9999.5 ? nf(Math.abs(w) / 1000, 1) : nf(Math.abs(w))), Math.abs(w) >= 9999.5 ? T("кВт") : T("Вт")]);
+  pic("sun", { off: !(n.pv > 30) }); num("sun", n.pv, sum("pv1_w", "pv2_w", "pv3_w") == null ? "—" : ""); setRows(N.sun, [1, 2, 3].map((i) => [cell(V(`pv${i}_w`)), [nf(V(`pv${i}_v`)), T("В")]]));
   const noBat = V("bat_charge_w") == null && V("bat_discharge_w") == null;
-  pic("bat", batIcon(soc)); num("bat", 0, soc == null ? "—" : `${nf(soc)} %`, low1 ? "bad" : "");
-  [noBat ? "—" : Math.abs(F.bat) <= 30 ? T("у спокої") : F.bat > 0 ? T("віддає") : T("заряд"), noBat ? "—" : pw(Math.abs(F.bat)), V("bat_v") == null ? "—" : T`${nf(V("bat_v"), 1)} В`].forEach((x, i) => put(N.bat.rows[i].v, x));
-  pic("inv", lit(!none, fault)); const tr = Math.max(V("t_radiator1") ?? -99, V("t_radiator2") ?? -99); num("inv", 0, fault ? T("аварія") : tr > -99 ? `${nf(tr)} °C` : "—", fault ? "bad" : "");
-  const vs = n.ph.filter((p) => p.v != null), up = vs.filter((p) => p.v >= lim.dead), gone = vs.filter((p) => p.v < lim.dead), dead = vs.length > 0 && !up.length;
-  pic("grid", lit(Math.abs(F.net) > 30, dead || gone.length)); num("grid", Math.abs(F.net), dead ? T("немає") : n.off ? T("відключена") : "", dead ? "bad" : n.off ? "warn" : ""); setRows(N.grid, n.ph.map((p) => [nf(p.v), T("В"), vCls(p.v)]));
-  pic("eps", lit(F.E > 30)); num("eps", F.E, n.epsOk ? "" : "—"); setRows(N.eps, PH.map((p) => cell(V("eps_w_" + p))));
-  // GRID is what is left of the house without EPS; while the inverter is off a grid that has voltage, nobody knows it
-  const blind = n.off && !dead; pic("load", lit(F.G > 30)); num("load", F.G, blind ? "—" : ""); setRows(N.load, F.ld.map((x, i) => cell(none || blind || V("import_w_" + PH[i]) == null ? null : dead ? 0 : x[1])));
+  pic("bat", batArt()); num("bat", 0, soc == null ? "—" : `${nf(soc)} %`, low1 ? "bad" : "");
+  [noBat ? "—" : Math.abs(F.bat) <= 30 ? T("у спокої") : F.bat > 0 ? T("віддає") : T("заряд"), noBat ? "—" : pw(Math.abs(F.bat)), V("bat_v") == null ? "—" : T`${nf(V("bat_v"), 1)} В`].forEach((x, i) => put(N.bat.rows[i], x));
+  pic("inv", { off: none, bad: fault }); const tr = Math.max(V("t_radiator1") ?? -99, V("t_radiator2") ?? -99); num("inv", 0, fault ? T("аварія") : tr > -99 ? `${nf(tr)} °C` : "—", fault ? "bad" : "");
+  const vs = n.ph.filter((p) => p.v != null), up = vs.filter((p) => p.v >= lim.dead), gone = vs.length - up.length, dead = vs.length > 0 && !up.length, hz = V("grid_hz");
+  pic("grid", { bad: gone > 0, off: none || n.off }); num("grid", 0, dead ? T("немає") : n.off ? T("відключена") : hz > 40 ? `${nf(hz, 1)} ${T("Гц")}` : "—", dead ? "bad" : n.off ? "warn" : ""); setRows(N.grid, n.ph.map((p) => [[nf(p.v), T("В"), vCls(p.v)]]));
+  // while the inverter is off a grid that has voltage, it does not read the CT, and nobody knows what GRID takes
+  const blind = n.off && !dead, net = PH.map(ctW), side = F.ld.map((x) => (n.off ? 0 : x[1])), brk = STATE.breaker_a;
+  num("ct", F.net, blind || Number.isNaN(F.net) || net.every((w) => w == null) ? "—" : F.net < -30 ? `−${pw(-F.net)}` : ""); setRows(N.ct, PH.map((p, i) => { const w = none || blind ? null : dead ? 0 : net[i], a = w == null ? null : dead ? 0 : gridAmps(p), c = brk && a >= brk * 0.9 ? (a > brk ? "bad" : "warn") : ""; return [cell(w), [nf(a, 1), T("А"), c]]; }));
+  pic("eps", { off: !(F.E > 30) }); num("eps", F.E, n.epsOk ? "" : "—"); setRows(N.eps, PH.map((p) => [cell(V("eps_w_" + p))]));
+  pic("load", { off: !(F.G > 30) }); num("load", F.G, blind ? "—" : ""); setRows(N.load, F.ld.map((x, i) => [cell(none || blind || V("import_w_" + PH[i]) == null ? null : dead ? 0 : x[1])]));
   (none ? ["", ""] : dead ? [T("без"), T("живлення")] : blind ? [T("немає|data"), T("даних")] : ["", ""]).forEach((x, i) => put(N.load.note[i], x)); homeLine(n);
-  setWire("sun", n.pv); setWire("bat", F.bat); setWire("eps", F.E);
-  const through = [setWire("grid", F.net), setWire("inv", F.toInv), setWire("load", F.G)].some(Boolean); FG.knot.setAttribute("class", through ? "knot on" : "knot");
-  const say = { sun: T`Сонце: ${pw(n.pv)}`, bat: T`Батарея: ${nf(soc)} %, ${Math.abs(F.bat) <= 30 ? T("відпочиває") : (F.bat > 0 ? T("віддає ") : T("заряджається ")) + pw(Math.abs(F.bat))}`, inv: T`Інвертор: ${fault ? T("аварія") : modeTxt() || "—"}`, grid: T`Мережа: ${dead ? T("немає") : n.off ? T("інвертор відключився") : (F.net < -30 ? T("віддається ") : T("береться ")) + pw(Math.abs(F.net))}`, eps: T`EPS, з резервом: ${pw(F.E)}`, load: T`GRID, без резерву: ${dead ? T("без живлення") : blind ? T("немає даних") : pw(F.G)}` };
-  for (const k in say) { const v = say[k] + T(". Докладно"); if (N[k].g.getAttribute("aria-label") !== v) N[k].g.setAttribute("aria-label", v); }
+  const thru = net.map((w) => (n.off ? 0 : w ?? 0));
+  setWire("sun", n.pv); setWire("bat", F.bat); setWire("eps", F.E, F.ld.map((x) => x[0])); setWire("grid", F.net, thru); setWire("inv", F.toInv, thru.map((w, i) => w - side[i])); setWire("load", F.G, side);
+  const say = { sun: T`Сонце: ${pw(n.pv)}`, bat: T`Батарея: ${nf(soc)} %, ${Math.abs(F.bat) <= 30 ? T("відпочиває") : (F.bat > 0 ? T("віддає ") : T("заряджається ")) + pw(Math.abs(F.bat))}`, inv: T`Інвертор: ${fault ? T("аварія") : modeTxt() || "—"}`,
+    ct: T`CT на вводі: ${blind || Number.isNaN(F.net) ? T("немає даних") : (F.net < -30 ? T("віддається ") : T("береться ")) + pw(Math.abs(F.net))}`, grid: T`Мережа: ${dead ? T("немає") : n.off ? T("інвертор відключився") : hz > 40 ? `${nf(hz, 2)} ${T("Гц")}` : "—"}`, eps: T`EPS, з резервом: ${pw(F.E)}`, load: T`GRID, без резерву: ${dead ? T("без живлення") : blind ? T("немає даних") : pw(F.G)}` };
+  for (const k in say) attr(N[k].g, "aria-label", say[k] + T(". Докладно"));
 }
 
 // what the house takes, one line under the title; it opens the details of the whole house
@@ -399,10 +477,14 @@ const SHEETS = {
       kvRow(l, b, e), n.off || l === outage(n)[0] ? null : kvRow(...outage(n)), kvRow(T("Межа струму заряду"), un("bms_max_chg_a", T("А"))), kvRow(T("Межа струму розряду"), un("bms_max_dischg_a", T("А"))), ban.length ? kvRow(T("BMS заборонила"), ban.join(T(" і "))) : null, kvRow(T("Комірки"), V("cell_t_max") == null ? "—" : `${nf(V("cell_t_min"))}–${nf(V("cell_t_max"))} °C`))]; },
   inv: () => { const al = (STATE.alarms || []).map(codeInfo);
     return [h("dl", { class: "kv" }, kvRow(T("Режим"), modeTxt() || "—"), ...al.map((c) => kvRow(c.severity === "fault" ? T("Аварія") : c.severity === "grid" ? T("Мережа") : T("Попередження"), c.code, c.title)), kvRow(T("Радіатор 1"), un("t_radiator1", "°C")), kvRow(T("Радіатор 2"), un("t_radiator2", "°C")), kvRow(T("Напруга шини"), un("bus1_v", T("В"))), kvRow(T("Частота EPS"), un("eps_hz", T("Гц"), 2)))]; },
-  grid: (n) => { const lim = LIM(), net = (p) => (n.off ? 0 : loadStale() ? NaN : (V("import_w_" + p) || 0) - (V("export_w_" + p) || 0)), brk = STATE.breaker_a, F = flowOf(n);
-    return [phTable([phRow(T("Напруга, В"), PH.map((p) => voltCell(V("grid_v_" + p))), "vv"), phRow(T("Мінімум за добу"), PH.map((p, i) => minCell(minV?.[i]))), phRow(PH.some((p) => net(p) < 0) ? T("Потужність, Вт*") : T("Потужність, Вт"), PH.map((p) => (net(p) < 0 ? "−" : "") + nf(Math.abs(net(p))))), phRow(T("Струм, А"), PH.map((p) => { const a = gridAmps(p); return a == null ? "—" : [nf(a, 1), brk && a >= brk * 0.9 ? (a > brk ? "bad" : "warn") : ""]; }))]),
-      PH.some((p) => net(p) < 0) ? h("p", { class: "hint" }, T("* мінус — віддається в мережу")) : null,
-      h("dl", { class: "kv" }, kvRow(T("Разом"), n.off ? (n.live ? T("інвертор відключився") : T("мережі немає")) : pw(Math.abs(F.net)), n.off ? null : F.net < -30 ? T("віддається") : T("береться")), kvRow(T("Частота"), V("grid_hz") > 40 ? un("grid_hz", T("Гц"), 2) : "—"), kvRow(T("Межі підключення"), T`${nf(lim.low)}–${nf(lim.high)} В`), kvRow(T("Автомат на вводі"), brk ? T`${nf(brk)} А` : T("не вказано")))]; },
+  ct: (n) => { const blind = n.off && n.live > 0, net = PH.map((p) => (blind ? null : n.off ? 0 : loadStale() ? null : ctW(p))), brk = STATE.breaker_a, F = flowOf(n), back = net.some((w) => w < 0);
+    return [phTable([phRow(back ? T("Потужність, Вт*") : T("Потужність, Вт"), net.map((w) => (w < 0 ? "−" : "") + nf(w == null ? null : Math.abs(w))), "vv"), phRow(T("Струм, А"), PH.map((p, i) => { const a = net[i] == null ? null : gridAmps(p); return a == null ? "—" : [nf(a, 1), brk && a >= brk * 0.9 ? (a > brk ? "bad" : "warn") : ""]; }))]),
+      back ? h("p", { class: "hint" }, T("* мінус — віддається в мережу")) : null,
+      h("dl", { class: "kv" }, kvRow(T("Разом"), blind ? T("немає даних") : n.off ? T("мережі немає") : pw(Math.abs(F.net)), n.off || !(Math.abs(F.net) > 30) ? null : F.net < -30 ? T("віддається") : T("береться")), kvRow(T("Автомат на вводі"), brk ? T`${nf(brk)} А` : T("не вказано"))),
+      h("p", { class: "hint" }, T("CT — трансформатори струму на вводі. Вони міряють усе, що дім бере з мережі або віддає в неї. Струм розраховано з потужності й напруги, справжній може бути трохи більшим."))]; },
+  grid: (n) => { const lim = LIM();
+    return [phTable([phRow(T("Напруга, В"), PH.map((p) => voltCell(V("grid_v_" + p))), "vv"), phRow(T("Мінімум за добу"), PH.map((p, i) => minCell(minV?.[i])))]),
+      h("dl", { class: "kv" }, n.off ? kvRow(T("Зараз"), n.live ? T("інвертор відключився") : T("мережі немає")) : null, kvRow(T("Частота"), V("grid_hz") > 40 ? un("grid_hz", T("Гц"), 2) : "—"), kvRow(T("Межі підключення"), T`${nf(lim.low)}–${nf(lim.high)} В`))]; },
   home: (n) => { const { ld } = flowOf(n), row = (l, f, c) => phRow(l, ld.map((x) => nf(Math.round(f(x)))), c), F = flowOf(n);
     return [phTable([row(T("Дім разом, Вт"), (x) => (n.off ? x[0] : x[0] + x[1]), "vv"), row(T("EPS, Вт"), (x) => x[0]), n.off ? phRow("GRID", ["—", "—", "—"]) : row(T("GRID, Вт*"), (x) => x[1])]), n.off ? null : h("p", { class: "hint" }, CALC),
       h("dl", { class: "kv" }, kvRow(T("Разом"), pw(F.H)), kvRow("EPS", pw(F.E), T("працює і без мережі")), kvRow("GRID", n.off ? (n.live ? T("немає даних") : T("без живлення")) : pw(F.G), n.off ? (n.live ? T("інвертор відключився від мережі") : T("немає мережі")) : T("лише коли є мережа")))]; },
@@ -414,12 +496,12 @@ const SHEETS = {
     return [phTable([phRow(n.off ? T("Потужність, Вт") : T("Потужність, Вт*"), F.ld.map((x, i) => (dead[i] ? [T("немає"), "bad"] : n.off ? "—" : nf(Math.round(x[1])))), "vv"), phRow(T("Напруга, В"), PH.map((p) => voltCell(V("grid_v_" + p))))]), n.off ? null : h("p", { class: "hint" }, CALC),
       h("dl", { class: "kv" }, kvRow(T("Разом"), all ? T("без живлення") : n.off ? T("немає даних") : pw(F.G)), n.off ? null : kvRow(T("Зараз живить"), fedBy(n, "load"))),
       h("p", { class: "hint" }, T("Навантаження без резерву. Коли зникає мережа або її фаза, воно вимикається; працює далі лише те, що на EPS."))]; } };
-const SHEET_GO = { sun: () => [go("energy", T("Енергія за тиждень"))], bat: () => [go("battery", T("Батарея докладно"))], inv: () => [...(STATE.alarms?.length ? [go("alarms", T("Аварії і що робити"))] : []), go("device", T("Прилад докладно"))], grid: () => [go("outages", T("Відключення за тиждень")), go("charts", T("Графік напруги"), "Фази мережі")],
+const SHEET_GO = { sun: () => [go("energy", T("Енергія за тиждень"))], bat: () => [go("battery", T("Батарея докладно"))], inv: () => [...(STATE.alarms?.length ? [go("alarms", T("Аварії і що робити"))] : []), go("device", T("Прилад докладно"))], ct: () => [go("grid", T("Струм по фазах за добу")), go("outages", T("Фази докладно"))], grid: () => [go("outages", T("Відключення за тиждень")), go("charts", T("Графік напруги"), "Фази мережі")],
   home: () => [go("charts", T("Графік дому по фазах"), "Навантаження по фазах"), go("charts", T("Графік EPS по фазах"), "Резерв по фазах")],
   eps: () => [go("charts", T("Графік EPS по фазах"), "Резерв по фазах")], load: () => [go("charts", T("Графік дому по фазах"), "Навантаження по фазах")] };
 function drawSheet(k) {
   const box = $("#sheet");
-  box.replaceChildren(h("div", { class: "sec-h" }, h("h2", { id: "shT" }, k === "home" ? T("Дім разом") : OBJ.find((x) => x[0] === k)[1]), h("time", { class: "muted", id: "shTm" }), h("button", { type: "button", class: "x", "aria-label": T("Закрити"), onclick: closeSheet, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>' })), h("div", { id: "shB" }), h("nav", { "aria-label": T("Куди далі") }, ...SHEET_GO[k]()));
+  box.replaceChildren(h("div", { class: "sec-h" }, h("h2", { id: "shT" }, k === "home" ? T("Дім разом") : k === "ct" ? T("CT на вводі") : OBJ.find((x) => x[0] === k)[1]), h("time", { class: "muted", id: "shTm" }), h("button", { type: "button", class: "x", "aria-label": T("Закрити"), onclick: closeSheet, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>' })), h("div", { id: "shB" }), h("nav", { "aria-label": T("Куди далі") }, ...SHEET_GO[k]()));
 }
 // only the figures are renewed while it is open
 function renderSheet() { if (!SHEET || !STATE) return; const c = conn(); setText("#shTm", (c === "live" ? "" : T("застаріло, ")) + (STATE.t ? hm(STATE.t) : "")); $("#shTm").className = c === "live" ? "muted" : "warn-t"; $("#shB").replaceChildren(...SHEETS[SHEET](now()).filter(Boolean)); }
@@ -1690,7 +1772,7 @@ const MOD_OFF = { _soc: 10, _soh: 10, _voltage: 8, _current: 9, _cycle_count: 11
 let bRange = 259200, lastBat = 0, BATD = {};
 function renderBattery() {
   const n = now(), soc = V("soc");
-  const pic = $("#bPic"), pk = JSON.stringify(batIcon(soc)); if (pic.dataset.k !== pk) { pic.dataset.k = pk; pic.innerHTML = gi("battery", batIcon(soc)); }
+  const pic = $("#bPic"), art = batArt(), pk = JSON.stringify(art); if (pic.dataset.k !== pk) { pic.dataset.k = pk; pic.innerHTML = `<svg viewBox="12 0 76 96" aria-hidden="true">${ART.bat(art)}</svg>`; }
   $("#bRunway").replaceChildren(h("p", { class: "b-soc" }, nb(T`Заряд ${nf(soc)} %`)), ...runwayOf(n));
   const yes = (k) => (V(k) == null ? "—" : V(k) ? T("дозволено") : T("заборонено")), kv = (l, v, sub) => h("div", {}, h("dt", {}, l), h("dd", {}, nb(v), sub ? h("small", {}, nb(sub)) : null));
   $("#bLimits").replaceChildren(
