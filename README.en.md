@@ -57,7 +57,7 @@ Reads the Wi-Fi dongle over your home network, keeps the history at home,<br>sho
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/forecast-dark.webp">
-  <img src="docs/images/en/forecast-light.webp" width="460" alt="Forecast card: solar energy still to come today and tomorrow by the hour, and advice for the night">
+  <img src="docs/images/en/forecast-light.webp" width="460" alt="Forecast card: solar energy for today and tomorrow by the hour, and advice for the night">
 </picture>
 </div>
 
