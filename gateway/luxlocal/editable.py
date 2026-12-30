@@ -54,7 +54,7 @@ GROUPS: dict[str, tuple[str, list[Item]]] = {
         Item("h86_time", label="Вікно 2, початок"), Item("h87_time", label="Вікно 2, кінець"),
         Item("h88_time", label="Вікно 3, початок"), Item("h89_time", label="Вікно 3, кінець")]),
 }
-AC_CHARGE_TYPE = {0: "вимкнено", 1: "за часом", 2: "за напругою батареї", 3: "за зарядом батареї"}
+AC_CHARGE_TYPE = {0: "лише вікно часу", 1: "за часом", 2: "за напругою батареї", 3: "за зарядом батареї"}
 BY_KEY = {i.key: i for _, items in GROUPS.values() for i in items}
 
 

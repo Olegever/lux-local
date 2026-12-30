@@ -249,6 +249,7 @@ class LimiterTest(Bench):
 
     def test_state_survives_a_restart(self):
         sim = SimInverter(volts=222, sag=3)
+        sim.now = sim.now.replace(hour=12, minute=0)              # the count of writes starts anew at midnight
         async def body(gw):
             self.on(gw)
             await self.run_for(gw, sim, 10)
@@ -651,7 +652,7 @@ class NightTest(Bench):
             with self.subTest(mode=mode):
                 sim = SimInverter(volts=240)
                 sim.now = datetime(2026, 12, 25, 22, 40)
-                sim.h[120] &= ~(0b111 << 1)                      # AC charge type: off
+                sim.h[120] = sim.h[120] & ~(0b111 << 1) | 3 << 1  # AC charge type: by the charge of the battery
 
                 async def run():
                     gw = self.gateway(sim, db_name=f"{mode}.db")
@@ -666,6 +667,28 @@ class NightTest(Bench):
                     self.assertEqual(self.codes(gw).count("advice_night"), mode == "advise")
                     self.assertEqual(sim.writes, [])             # a target is written only for a charge by time
                 asyncio.run(run())
+
+    def test_charge_type_without_a_condition_follows_the_window(self):
+        sim = SimInverter(volts=240)
+        sim.now = datetime(2026, 12, 25, 22, 40)
+        sim.h[120] &= ~(0b111 << 1)
+
+        async def run():
+            gw = self.gateway(sim)
+            a = gw.automation
+            a.update_settings({"night": {"mode": "auto", "sun": "none", "max_soc": 80}})
+            t = await self.read(gw, sim)
+            self.assertTrue(a.public()["by_time"])
+            await a._night(t)
+            await a._sun[1]
+            sim.h[120] |= 3 << 1                                 # changed on the device after the plan: no write
+            await a._night(t)
+            self.assertEqual(sim.writes, [])
+            sim.h[120] &= ~(0b111 << 1)
+            t = await self.read(gw, sim)
+            await a._night(t + 3600)
+            self.assertEqual(sim.writes, [(67, 80)])
+        asyncio.run(run())
 
     def test_plan_and_preview_recalculate_for_a_new_end_or_inverter(self):
         sim = SimInverter(volts=240)

@@ -535,7 +535,7 @@ function outage(n) {
   if (n.off) return n.eta ? [T("Без мережі вистачить на"), `~${dur(n.eta)}`, T`до ${n.floor} % (о ${at(n.eta)})`]
     : [T("У запасі без мережі"), T`${nf(n.kwh, 1)} кВт·год`, T`до межі ${n.floor} %, зараз батарея не розряджається`];
   if (n.kwhRes <= 0) return [T("Якщо зникне мережа"), T("запасу немає"), T`батарея на межі ${n.resFloor} %`];
-  return n.outEta ? [T("Без мережі вистачить на"), `~${dur(n.outEta)}`, T`до ${n.resFloor} % при ${pw(n.avgEps)} на EPS, без сонця`]
+  return n.outEta ? [T("Без мережі вистачить на"), `~${dur(n.outEta)}`, T`до ${n.resFloor} % при ${pw(n.avgEps)} на EPS (середнє за 5 хв), без сонця`]
     : [T("У запасі без мережі"), T`${nf(n.kwhRes, 1)} кВт·год`, T`до межі ${n.resFloor} %, на EPS майже нічого не ввімкнено`];
 }
 // Whether the battery will be charged from the grid when the night window ends, by the inverter's own settings.
@@ -546,7 +546,10 @@ function night(n) {
   const label = T`Заряд з мережі до ${to}`, soc = V("soc"), target = S("ac_chg_stop_soc");
   const bank = ((V("bat_capacity_ah") ?? 0) * (V("bat_v") ?? 51.2)) / 1000, set = Math.min(S("ac_chg_power_kw") ?? 0, ((V("bms_max_chg_a") ?? 1e6) * (V("bat_v") ?? 51.2)) / 1000);
   if (!S("h21_b7_ac_charge_enable")) return [label, T("вимкнено"), T("інвертор не заряджає батарею з мережі")];
-  if (S("h120_b1_ac_charge_type") !== 1) return [label, T("не за часом"), T("заряд з мережі налаштований інакше, ніж за годинами")];
+  // type 0 sets no condition of its own: the inverter charges in its window all the same (seen on a TriP2 night after night)
+  const type = S("h120_b1_ac_charge_type");
+  if (type === 2) return [T("Заряд з мережі"), T("за напругою"), T`почнеться, коли батарея нижче ${nf(S("h158_ac_charge_start_voltage"), 1)} В`];
+  if (type === 3) return [T("Заряд з мережі"), T("за зарядом"), T`почнеться, коли заряд нижче ${S("ac_chg_start_soc") ?? "—"} %, і йтиме до ${target ?? "—"} %`];
   if (soc == null || target == null || !bank || !set) return null;
   const inside = (now - a + 1440) % 1440 < (b - a + 1440) % 1440, hours = ((b - (inside ? now : a) + 1440) % 1440) / 60;
   if (inside && soc >= target) return [label, T("вже заряджена"), T`ціль ${target} %`];
@@ -555,7 +558,7 @@ function night(n) {
   const low = inside ? soc : Math.min(soc, S("eod_soc") ?? 10), seen = inside && n.gridChg ? avg5("night", n.chg, 200) / 1000 : 0, kw = seen || set * 0.95;
   const need = (bank * Math.max(0, target - low)) / 100 / kw;
   if (need <= hours) return inside ? [label, T`буде ${target} %`, T`приблизно о ${clockAt(now + need * 60)}`]
-    : [label, T`встигне ${target} %`, need > 0 ? T`навіть із ${low} % треба ${dur(need)} з ${dur(hours)}` : T("заряджати не доведеться")];
+    : [label, T`встигне ${target} %`, need > 0 ? T`приблизно ${from}–${clockAt(a + need * 60)}, від ${low} %` : T("заряджати не доведеться")];
   const reach = Math.floor(low + (kw * hours * 100) / bank);
   return [label, T`лише ≈ ${reach} %`, inside ? T`ціль ${target} % за ${dur(hours)} не набереться` : T`з ${low} % ціль ${target} % за ${dur(hours)} не набереться`];
 }
@@ -592,9 +595,11 @@ const todayE = () => ({ pv: sum("e_pv1_day", "e_pv2_day", "e_pv3_day"), imp: V("
 
 // the day's energy; what the battery took and gave, and what was drawn and given back, stand together with their signs
 const ico = (k, o) => { const e = h("span", { html: gi(k, o) }); return e.firstChild; };
+const DAY_ART = { sun: ["sun", "4 0 92 94"], grid: ["grid", "7 2 82 92"], home: ["load", "4 7 88 86"], battery: ["bat", "12 0 76 96"] };
+const dayPic = (k, o) => { const [art, view] = DAY_ART[k]; return h("span", { class: "d-pic", html: `<svg viewBox="${view}" aria-hidden="true">${ART[art](o)}</svg>` }); };
 function renderToday() {
-  const d = todayE(), box = $("#today"), key = JSON.stringify(d); if (box.dataset.k === key) return; box.dataset.k = key;
-  const one = (k, l, ...v) => h("div", {}, ico(k, { bolt: k === "battery" }), h("dt", {}, l), h("dd", {}, ...v.map((x) => h("span", {}, x)))), f = (v) => nf(v, 1), back = d.exp >= 0.5;
+  const d = todayE(), bat = batArt(), box = $("#today"), key = JSON.stringify([d, bat]); if (box.dataset.k === key) return; box.dataset.k = key;
+  const one = (k, l, ...v) => h("div", {}, dayPic(k, k === "battery" ? bat : {}), h("dt", {}, l), h("dd", {}, ...v.map((x) => h("span", {}, x)))), f = (v) => nf(v, 1), back = d.exp >= 0.5;
   box.replaceChildren(one("sun", T("Сонце дало"), f(d.pv)), one("grid", back ? T("Взято і віддано") : T("Взято з мережі"), ...(back ? [`+${f(d.imp)}`, `−${f(d.exp)}`] : [f(d.imp)])), one("home", T("Спожив дім"), f(d.load)), one("battery", T("Заряд і розряд"), `+${f(d.chg)}`, `−${f(d.dis)}`));
 }
 
@@ -1913,7 +1918,7 @@ function renderAll() {
 // ---------- control: changing the inverter's settings, and the charge automation ----------
 // CTL: what the gateway answered last; DRAFT: values typed but not written yet, key -> value; AD: the same for the automation cards
 let CTL = null, CTL_T = 0, DRAFT = {}, AD = { limiter: {}, night: {} }, ctlBusy = false;
-const AC_TYPE = { 0: T("вимкнено"), 1: T("за часом"), 2: T("за напругою батареї"), 3: T("за зарядом батареї") };
+const AC_TYPE = { 0: T("лише вікно часу"), 1: T("за часом"), 2: T("за напругою батареї"), 3: T("за зарядом батареї") };
 const MODE_L = [["off", T("Вимкнено")], ["advise", T("Лише поради")], ["auto", T("Автоматично")]];
 const say = (t, bad) => { const m = $("#cMsg"); m.textContent = t || ""; m.classList.toggle("bad", Boolean(bad)); };
 const canWrite = () => CTL && !CTL.blocked && CTL.unlocked_s > 0;
