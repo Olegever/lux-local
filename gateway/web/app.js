@@ -565,7 +565,7 @@ function night(n) {
 const clockAt = (min) => { const m = Math.round(min) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
 function renderBackup(n) {
   const rows = V("soc") == null || !V("bat_capacity_ah") ? [] : [outage(n), night(n)].filter(Boolean), box = $("#backup"), key = JSON.stringify(rows);
-  if (box.dataset.k === key) return; box.dataset.k = key; box.hidden = !rows.length;
+  if (box.dataset.k === key) return; box.dataset.k = key; $("#reserve").hidden = !rows.length;
   box.replaceChildren(...rows.map(([l, v, sub]) => h("div", {}, h("dt", {}, nb(l)), h("dd", {}, nb(v)), h("small", {}, nb(sub)))));
 }
 function runway(n) {
@@ -612,8 +612,7 @@ async function loadForecast() {
   renderForecast();
 }
 function renderForecast() {
-  const box = $("#sunNext"), f = FC?.sun, was = box.hidden; box.hidden = !f;
-  if (was !== box.hidden) pwPlot.redraw();      // on a wide screen the power chart gives it a part of its width
+  const box = $("#sunNext"), f = FC?.sun; box.hidden = !f;
   if (!f) return;
   const head = h("div", { class: "sec-h" }, h("h2", { id: "fcH" }, T("Прогноз сонця")), h("span", { class: "muted" }, T("кВт·год")));
   if (f.left == null) return box.replaceChildren(head, h("p", { class: "sub-l" }, T`Поки немає: ${f.note}.`));
@@ -787,13 +786,14 @@ async function loadNet() {
 function paintNet(D, t0, t1, zoomed) {
   const M = NET[netMode], box = $("#netChart"); if (!box.clientWidth) return;
   box.replaceChildren(chart(PH.map((p, i) => [M.sr(p), "RST"[i], `var(--${"RST"[i]})`]), cropHist(D.hist, t0, t1), M.unit, t0, t1, D.evs,
-    { card: false, legend: false, zones: D.zones, ticks: ["backup"], zoomed, H: innerWidth >= 1100 ? 190 : innerWidth >= 760 ? 220 : 158, w: box.clientWidth, ...M.o }));
+    { card: false, legend: false, zones: D.zones, ticks: ["backup"], zoomed, H: innerWidth >= 1100 ? 230 : innerWidth >= 760 ? 220 : 168, w: box.clientWidth, ...M.o }));
 }
 let dayKey = "";
-const phRow = (l, cells, cls) => h("tr", { class: cls || null }, h("th", { scope: "row" }, l), ...cells.map((c) => (Array.isArray(c) ? h("td", { class: c[1] || null }, c[0]) : h("td", {}, c))));
+const phRow = (l, cells, cls) => h("tr", { class: cls || null }, h("th", { scope: "row" }, l), ...cells.map((c) => (Array.isArray(c) ? h("td", { class: c[1] || null }, c[0], c[2] ? h("small", {}, c[2]) : null) : h("td", {}, c))));
 const phTable = (rows) => h("table", { class: "ph" }, h("thead", {}, h("tr", {}, h("th"), ...PH.map((p) => h("td", {}, phL(p))))), h("tbody", {}, ...rows));
-const voltCell = (v) => (v == null ? "—" : v < LIM().dead ? [T("немає"), "bad txt"] : [nf(v), vCls(v)]);
-const minCell = (m) => (m == null ? "—" : [nf(m), m < LIM().low ? "warn" : ""]);
+// near a limit a word stands under the number: the colour alone says nothing to those who do not tell colours apart
+const voltCell = (v) => { if (v == null) return "—"; const lim = LIM(), c = vCls(v); return v < lim.dead ? [T("немає"), "bad txt"] : [nf(v), c, c ? (v > lim.high ? T("висока") : T("низька")) : ""]; };
+const minCell = (m) => (m == null ? "—" : m < LIM().low ? [nf(m), "warn", T("низька")] : nf(m));
 // the chosen quantity on top, then what explains it
 function renderPhases(n) {
   if (!$("#netMode").children.length) setupNet();
@@ -1093,8 +1093,8 @@ function outTip(ev, track, a, b) {
 }
 
 // ---------- energy per day (7 days) ----------
-const WK = [["pv", ["e_pv1_day", "e_pv2_day", "e_pv3_day"], T("Сонце"), "var(--sun)"], ["imp", ["e_import_day"], T("З мережі"), "var(--grid)"],
-  ["load", ["e_load_day"], T("Дім"), "var(--home)"], ["chg", ["e_chg_day"], T("Заряд"), "var(--bat)"], ["dis", ["e_dischg_day"], T("Розряд"), "var(--bat)"], ["exp", ["e_export_day"], T("У мережу"), "var(--grid)"]];
+const WK = [["pv", ["e_pv1_day", "e_pv2_day", "e_pv3_day"], T("Сонце"), "var(--sun)"], ["imp", ["e_import_day"], T("З мережі"), "var(--grid)", T("Взято")],
+  ["load", ["e_load_day"], T("Дім"), "var(--home)"], ["chg", ["e_chg_day"], T("Заряд"), "var(--bat)"], ["dis", ["e_dischg_day"], T("Розряд"), "var(--bat)"], ["exp", ["e_export_day"], T("У мережу"), "var(--grid)", T("Віддано")]];
 let WEEK = null, wkSel = 6;
 async function loadWeek() {
   const my = seqNext("week");
@@ -1122,7 +1122,7 @@ let wkKey = "";
 const dayName = (d, i, o) => (i === 6 ? T("сьогодні") : new Date(d.a * 1000).toLocaleDateString(LOCALE, o));
 function renderEnergy() {
   if (VIEW !== "energy" || !STATE) return;
-  const kv = (l, v) => h("div", {}, h("dt", {}, l), h("dd", {}, nb(v == null ? "—" : T`${nf(v)} кВт·год`)));
+  const kv = (l, v) => h("div", {}, h("dt", {}, l), h("dd", {}, nf(v)));
   $("#totals").replaceChildren(kv(T("Сонце"), sum("e_pv1_total", "e_pv2_total", "e_pv3_total")), kv(T("З мережі"), V("e_import_total")), kv(T("Спожив дім"), V("e_load_total")), kv(T("Заряд батареї"), V("e_chg_total")),
     kv(T("Розряд батареї"), V("e_dischg_total")), kv(T("У мережу"), V("e_export_total")), kv(T("Через EPS під час відключень"), V("e_eps_total")));
   if (!WEEK) return renderBalance(todayE());             // the days before today are still loading
@@ -1134,7 +1134,7 @@ function renderEnergy() {
   if (d.pv == null && d.imp == null) { balKey = ""; $("#balSum").textContent = ""; $("#bal").replaceChildren(h("div", { class: "empty" }, T("За цей день немає даних"))); } else renderBalance(d);
   const S7 = (k) => WEEK.reduce((a, x) => a + (x[k] || 0), 0);
   $("#tot7").replaceChildren(...[["sun", T("Сонце дало"), "pv"], ["grid", T("Взято з мережі"), "imp"], ["home", T("Спожив дім"), "load"], ["charge", T("Заряджено батарею"), "chg"], ["discharge", T("Віддала батарея"), "dis"], ...(S7("exp") >= 0.05 ? [["grid", T("Віддано в мережу"), "exp"]] : [])].map(([i, l, k]) => h("div", {}, ico(i), h("dt", {}, l), h("dd", {}, nf(S7(k), 1)))));
-  $("#wkTable").replaceChildren(mxTable(WK.map((x) => x[2]), WEEK.map((x, i) => mxRow(dayName(x, i, { weekday: "short", day: "numeric" }), WK.map(([k]) => h("td", {}, nf(x[k], 1))), i === wkSel ? "sel" : null)).reverse()));
+  $("#wkTable").replaceChildren(mxTable(WK.map((x) => x[4] ?? x[2]), WEEK.map((x, i) => mxRow(dayName(x, i, { weekday: "short", day: "numeric" }), WK.map(([k]) => h("td", {}, nf(x[k], 1))), i === wkSel ? "sel" : null)).reverse()));
 }
 function drawWeek() {
   const days = WEEK, box = $("#week"), W = Math.max(260, box.clientWidth || 312), H = innerWidth >= 1100 ? 250 : 190, R = 28, B = 24, TOP = 8;
@@ -1175,7 +1175,7 @@ async function loadNowCharts() {
     PWD = D; if (VIEW === "now") pwPlot.fresh();        // left the page meanwhile: hidden boxes have no width to draw into
   } catch { if (seqIs("pw", my) && !PWD) $("#pwChart").replaceChildren(h("div", { class: "empty" }, T("Не вдалося завантажити історію"))); }
 }
-const lanesH = () => (innerWidth >= 1100 ? 178 : 250);
+const lanesH = () => (innerWidth >= 1100 ? 300 : 250);
 
 // ---------- charts ----------
 const RANGES = [[T("1 год"), 3600], [T("6 год"), 21600], [T("24 год"), 86400], [T("3 дні"), 259200], [T("7 днів"), 604800]];
@@ -1809,6 +1809,7 @@ const batPlots = [["#bSoc", T("Заряд батареї"), "soc", ["soc"], (mk)
   .map(([sel, name, d, keys, make], i) => inlinePlot(sel, { name, hint: i ? false : undefined, base: () => (d === "soc" ? bRange : 86400), rest: () => BATD[d], fetch: (a, b, n) => fetchBat(keys, a, b, n),
     paint: (D, a, b, zoomed) => { const box = $(sel), w = box.clientWidth; if (w) box.replaceChildren(...make((srs, u, o) => chart(srs, cropHist(D.hist, a, b), u, a, b, [], { card: false, w, zoomed, xTicks: o.few && w < 420 ? 3 : null, ...o }))); } }));
 // one table: the whole bank as the inverter sees it, then each module, so the same quantity is compared along a row
+let modAll = false;       // the rows looked at once a month wait under a button
 function renderModules() {
   const mods = [];
   for (let m = 1; m <= 4; m++) {
@@ -1825,19 +1826,20 @@ function renderModules() {
     row(T("Заряд, %"), nf(V("soc")), (g) => nf(g("_soc")), "big"),
     row(T("Напруга, В"), nf(V("bat_v"), 1), (g) => nf(g("_voltage"), 1)),
     row(T("Струм, А"), nf(V("bat_a"), 1), (g) => nf(g("_current"), 1)),
-    row(T("Комірка мін, В"), cell(V("cell_v_min")), (g) => cell(g("_min_cell_voltage"), g("_cell_no_v_min"))),
-    row(T("Комірка макс, В"), cell(V("cell_v_max")), (g) => cell(g("_max_cell_voltage"), g("_cell_no_v_max"))),
+    row(T("Комірка мін, В"), cell(V("cell_v_min")), (g) => cell(g("_min_cell_voltage"), g("_cell_no_v_min")), "rare"),
+    row(T("Комірка макс, В"), cell(V("cell_v_max")), (g) => cell(g("_max_cell_voltage"), g("_cell_no_v_max")), "rare"),
     row(T("Розкид, мВ"), td(nf(bs), hiMv(bs)), (g) => { const x = mv(g("_min_cell_voltage"), g("_max_cell_voltage")); return td(nf(x), hiMv(x)); }),
     row(T("Температура, °C"), `${nf(V("cell_t_min"))}–${nf(V("cell_t_max"))}`, (g) => `${nf(g("_min_cell_temperature"))}–${nf(g("_max_cell_temperature"))}`),
-    row(T("Ємність, А·год"), nf(V("bat_capacity_ah")), (g) => nf(g("_full_capacity"))),
+    row(T("Ємність, А·год"), nf(V("bat_capacity_ah")), (g) => nf(g("_full_capacity")), "rare"),
     row(T("Здоров'я, %"), nf(V("soh")), (g) => nf(g("_soh"))),
-    row(T("Цикли"), nf(V("bms_cycles")), (g) => nf(g("_cycle_count"))),
-    row(T("Ліміт заряду, А"), nf(V("bms_max_chg_a")), (g) => nf(g("_charge_current_limit"))),
-    row(T("Ліміт розряду, А"), nf(V("bms_max_dischg_a")), (g) => nf(g("_discharge_current_limit"))),
-    row(T("Прошивка"), "", (g) => String(g("_firmware_version") ?? "—")),
-    row(T("Серійний номер"), "", (g) => h("td", { class: "brk-a" }, String(g("_serial_number") || "—")))]);
+    row(T("Цикли"), nf(V("bms_cycles")), (g) => nf(g("_cycle_count")), "rare"),
+    row(T("Ліміт заряду, А"), nf(V("bms_max_chg_a")), (g) => nf(g("_charge_current_limit")), "rare"),
+    row(T("Ліміт розряду, А"), nf(V("bms_max_dischg_a")), (g) => nf(g("_discharge_current_limit")), "rare"),
+    row(T("Прошивка"), "", (g) => String(g("_firmware_version") ?? "—"), "rare"),
+    row(T("Серійний номер"), "", (g) => h("td", { class: "brk-a" }, String(g("_serial_number") || "—")), "rare")]);
   table.querySelector("thead td").textContent = T("Модуль");
-  $("#modules").replaceChildren(h("div", { class: "mx-wrap" }, table),
+  for (const r of table.querySelectorAll("tr.rare")) r.hidden = !modAll;
+  $("#modules").replaceChildren(h("div", { class: "mx-wrap" }, table), ...(mods.length ? [h("button", { type: "button", class: "btn ghost wide-b", "aria-expanded": String(modAll), onclick: () => { modAll = !modAll; renderModules(); $("#modules .wide-b").focus(); } }, modAll ? T("Лише головне") : T("Усі показники модулів"))] : []),
     ...(mods.length ? [] : [h("p", { class: "hint" }, T("Дані модулів ще не прочитані"))]));
 }
 
@@ -2080,20 +2082,36 @@ function liveControl() {
 function cInput(i, f, v) {
   if (!canWrite() || !i.allowed || v == null) return h("b", { class: "cro" }, nb(cVal(f, v)));      // nothing to press: plain text, not a dead field
   const cur = DRAFT[i.key] !== undefined ? DRAFT[i.key] : v;
-  const set = (x) => { if (x === v || x == null || x === "") delete DRAFT[i.key]; else DRAFT[i.key] = x; e.closest(".crow")?.classList.toggle("chg", DRAFT[i.key] !== undefined); renderCSave(); };
+  const set = (x) => { if (x === v || x == null || x === "") delete DRAFT[i.key]; else DRAFT[i.key] = x; e.toggleAttribute("data-chg", DRAFT[i.key] !== undefined); const row = e.closest(".crow"); row?.classList.toggle("chg", Boolean(row.querySelector("[data-chg]"))); renderCSave(); };
   let e;
   if (f.kind === "bool") { e = h("button", { type: "button", class: "tgl csw", role: "switch", "aria-checked": String(Boolean(cur)), "aria-label": i.label }, h("i", { "aria-hidden": "true" })); e.onclick = () => { const x = e.getAttribute("aria-checked") !== "true"; e.setAttribute("aria-checked", String(x)); set(x); }; }
   else if (f.kind === "bitfield") e = selIn(Object.keys(f.enum).map((k) => [Number(k), AC_TYPE[k] ?? f.enum[k]]), cur, set);
   else if (f.kind === "time_hm") { e = h("input", { class: "cin", type: "time", value: cur ?? "" }); e.addEventListener("input", () => set(e.value.slice(0, 5))); }
   else e = numIn({ lo: i.lo, hi: i.hi, step: i.step, unit: unitUk(f.unit) }, cur, set);
-  return e;
+  e.toggleAttribute("data-chg", DRAFT[i.key] !== undefined); return e;
 }
 function renderCGroups() {
   const st = STATE?.settings || {};
   if (!Object.keys(FIELDS).length) { $("#cGroups").replaceChildren(); return; }
   $("#cGroups").replaceChildren(...CTL.groups.map((g) => h("article", { class: "sec", id: "cg-" + g.id },
     h("div", { class: "sec-h" }, h("h2", {}, g.title), h("span", { class: "muted" }, !CTL.blocked && !g.items.some((i) => i.allowed) ? T("не дозволено в config.json") : "")),
-    h("div", { class: "crows wide" }, ...g.items.filter((i) => FIELDS[i.key]).map((i) => { const f = FIELDS[i.key]; return cRow(i.label || fName(f), i.lo != null ? nb(`${nf(i.lo, i.lo % 1 ? 1 : 0)}–${nf(i.hi)} ${unitUk(f.unit)}`) : null, cInput(i, f, st[i.key]), DRAFT[i.key] !== undefined ? "chg" : ""); })))));
+    h("div", { class: "crows" }, ...cRows(g, st)))));
+}
+// The rows of a group. A window of time is one row, its start and its end together; windows that are not set wait under one line.
+const WIN_OPEN = new Set();
+function cRows(g, st) {
+  const items = g.items.filter((i) => FIELDS[i.key]), rows = [], off = [], chg = (i) => DRAFT[i.key] !== undefined;
+  for (let n = 0; n < items.length; n++) {
+    const i = items[n], f = FIELDS[i.key];
+    if (f.kind !== "time_hm" || FIELDS[items[n + 1]?.key]?.kind !== "time_hm") {
+      rows.push(cRow(i.label || fName(f), i.lo != null ? nb(`${nf(i.lo, i.lo % 1 ? 1 : 0)}–${nf(i.hi)} ${unitUk(f.unit)}`) : null, cInput(i, f, st[i.key]), chg(i) ? "chg" : "")); continue;
+    }
+    const j = items[++n], ends = [i, j].map((x) => { const e = cInput(x, FIELDS[x.key], st[x.key]); if (e.tagName === "INPUT") e.setAttribute("aria-label", x.label || fName(FIELDS[x.key])); return e; });
+    const unset = st[i.key] != null && st[i.key] === st[j.key] && !chg(i) && !chg(j);
+    (unset ? off : rows).push(h("div", { class: "crow win" + (chg(i) || chg(j) ? " chg" : "") }, h("span", {}, (i.label || fName(f)).split(",")[0]), h("span", { class: "wins" }, ends[0], h("em", {}, "–"), ends[1])));
+  }
+  if (off.length) rows.push(h("details", { class: "disc", open: WIN_OPEN.has(g.id) ? "" : null, ontoggle: (e) => WIN_OPEN[e.target.open ? "add" : "delete"](g.id) }, h("summary", {}, h("span", {}, T`Незадані вікна часу: ${off.length}`)), ...off));
+  return rows;
 }
 const cItem = (k) => { for (const g of CTL.groups) for (const i of g.items) if (i.key === k) return [i, g]; return []; };
 const cVal = (f, v) => (f.key === "h120_b1_ac_charge_type" ? AC_TYPE[v] ?? "—" : fmtField(f, v));
