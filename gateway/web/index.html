@@ -44,13 +44,14 @@
     <div class="nask" id="nAsk" hidden></div>
     <div class="duo">
       <!-- схема: предмети, числа під ними, стрілки лише там, де йде енергія; дотик до предмета відкриває подробиці -->
-      <section class="sec" id="flowBox" aria-labelledby="finding">
+      <section class="sec open" id="flowBox" aria-labelledby="finding">
         <div class="sec-h"><h1 id="finding" aria-live="polite">—</h1><time class="muted" id="flowT"></time></div>
         <button type="button" class="home-l" id="homeSum" aria-haspopup="dialog">—</button>
         <p class="sub-l" id="findingSub"></p>
         <div id="flow"></div>
-        <dl class="backup" id="backup" hidden></dl>
       </section>
+      <!-- запас: скільки протримається дім без мережі й чи зарядиться батарея вночі -->
+      <section class="sec res" id="reserve" aria-label="Запас батареї" hidden><dl class="backup" id="backup"></dl></section>
       <section class="sec td" aria-labelledby="dayH">
         <div class="sec-h"><h2 id="dayH">Сьогодні</h2><span class="muted">кВт·год</span></div>
         <a href="#energy" title="Енергія за тиждень"><dl id="today"></dl></a>
@@ -59,12 +60,12 @@
       <!-- прогноз сонця: лише коли в «Керуванні» вибрано прогноз погоди й указано місце -->
       <section class="sec fc" id="sunNext" aria-labelledby="fcH" hidden></section>
       <!-- фази: ця мить і доба; тиждень — в «Історія → Відключення» -->
-      <article class="sec" id="gridBox" tabindex="-1" aria-labelledby="netH">
+      <article class="sec open" id="gridBox" tabindex="-1" aria-labelledby="netH">
         <div class="sec-h"><h2 id="netH">Фази мережі</h2><div class="seg sm" id="netMode" role="group" aria-label="Що показує графік"></div></div>
         <div id="netTable"><div class="skel" style="height:116px"></div></div>
         <div class="plot" id="netChart"><div class="skel" style="height:190px"></div></div>
       </article>
-      <article class="sec" id="pwBox">
+      <article class="sec open" id="pwBox">
         <div class="sec-h"><h2>Потужність</h2><div class="seg sm" id="pwRange"></div></div>
         <div class="plot" id="pwChart"><div class="skel" style="height:290px"></div></div>
       </article>
@@ -74,28 +75,27 @@
   <!-- БАТАРЕЯ -->
   <section class="view" id="v-battery" hidden>
     <div class="two">
-      <article class="sec">
-        <div class="b-top">
-          <span class="b-pic" id="bPic"></span>
-          <div class="runway" id="bRunway"></div>
-        </div>
+      <article class="sec b-top">
+        <span class="b-pic" id="bPic"></span>
+        <div class="runway" id="bRunway"></div>
+      </article>
+      <article class="sec open">
+        <div class="sec-h"><h2>Заряд</h2><div class="seg sm" id="bRange"></div></div>
+        <div class="plot" id="bSoc"><div class="skel" style="height:210px"></div></div>
+      </article>
+      <article class="sec b-mod">
+        <div class="sec-h"><h2>Модулі</h2></div>
         <div id="modules"></div>
       </article>
-      <div class="stack">
-        <article class="sec">
-          <div class="sec-h"><h2>Заряд</h2><div class="seg sm" id="bRange"></div></div>
-          <div class="plot" id="bSoc"><div class="skel" style="height:210px"></div></div>
-        </article>
-        <article class="sec">
-          <div class="sec-h"><h2>Межі</h2></div>
-          <dl class="kv" id="bLimits"></dl>
-        </article>
-      </div>
+      <article class="sec b-lim">
+        <div class="sec-h"><h2>Межі</h2></div>
+        <dl class="kv" id="bLimits"></dl>
+      </article>
     </div>
     <div class="three">
-      <article class="sec"><div class="sec-h"><h2>Напруга і струм</h2><span class="muted">24 год</span></div><div class="plot" id="bVA"><div class="skel" style="height:300px"></div></div></article>
-      <article class="sec"><div class="sec-h"><h2>Комірки</h2><span class="muted">24 год</span></div><div class="plot" id="bCells"><div class="skel" style="height:280px"></div></div></article>
-      <article class="sec"><div class="sec-h"><h2>Температура</h2><span class="muted">24 год</span></div><div class="plot" id="bTemp"><div class="skel" style="height:280px"></div></div></article>
+      <article class="sec open"><div class="sec-h"><h2>Напруга і струм</h2><span class="muted">24 год</span></div><div class="plot" id="bVA"><div class="skel" style="height:300px"></div></div></article>
+      <article class="sec open"><div class="sec-h"><h2>Комірки</h2><span class="muted">24 год</span></div><div class="plot" id="bCells"><div class="skel" style="height:280px"></div></div></article>
+      <article class="sec open"><div class="sec-h"><h2>Температура</h2><span class="muted">24 год</span></div><div class="plot" id="bTemp"><div class="skel" style="height:280px"></div></div></article>
     </div>
   </section>
 
@@ -105,7 +105,7 @@
       <div class="seg" id="ranges"></div>
       <div class="picks" id="presets"></div>
     </div>
-    <article class="sec">
+    <article class="sec open">
     <div id="stage">
       <div class="zoom" id="zoom">
         <b id="zTitle"></b>
@@ -129,23 +129,21 @@
   <!-- ІСТОРІЯ: енергія -->
   <section class="view" id="v-energy" hidden>
     <div class="two">
-      <article class="sec">
+      <article class="sec open">
         <div class="sec-h"><h2>Енергія по днях</h2><span class="muted">кВт·год</span></div>
         <div class="plot" id="week"><div class="skel" style="height:220px"></div></div>
         <p class="hint">Торкніться дня, щоб побачити його баланс.</p>
       </article>
-      <article class="sec">
+      <article class="sec open">
         <div class="sec-h"><h2 id="balTitle">Баланс за сьогодні</h2><span class="muted" id="balSum">кВт·год</span></div>
         <div class="plot" id="bal"><div class="skel" style="height:240px"></div></div>
         <p class="hint">Ліворуч — звідки прийшла енергія, праворуч — куди пішла. Втрати — різниця між ними.</p>
       </article>
     </div>
-    <div class="two">
+    <div class="two e-sum">
       <article class="sec"><div class="sec-h"><h2>Разом за 7 днів</h2><span class="muted">кВт·год</span></div><dl class="tot7" id="tot7"><div class="skel" style="height:200px"></div></dl></article>
-      <div class="stack">
-        <article class="sec"><div class="sec-h"><h2>Таблиця по днях</h2><span class="muted">кВт·год</span></div><div class="mx-wrap" id="wkTable"></div></article>
-        <article class="sec"><div class="sec-h"><h2>За весь час</h2><span class="muted">лічильники інвертора</span></div><dl class="kv" id="totals"></dl></article>
-      </div>
+      <article class="sec"><div class="sec-h"><h2>Таблиця по днях</h2><span class="muted">кВт·год</span></div><div class="mx-wrap" id="wkTable"></div></article>
+      <article class="sec e-all"><div class="sec-h"><h2>За весь час</h2><span class="muted">лічильники інвертора, кВт·год</span></div><dl class="kv" id="totals"></dl></article>
     </div>
   </section>
 
