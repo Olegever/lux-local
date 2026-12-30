@@ -612,7 +612,8 @@ async function loadForecast() {
   renderForecast();
 }
 function renderForecast() {
-  const box = $("#sunNext"), f = FC?.sun; box.hidden = !f;
+  const box = $("#sunNext"), f = FC?.sun, was = box.hidden; box.hidden = !f;
+  if (was !== box.hidden) pwPlot.redraw();      // the forecast stands beside the power chart: its height changes
   if (!f) return;
   const head = h("div", { class: "sec-h" }, h("h2", { id: "fcH" }, T("Прогноз сонця")), h("span", { class: "muted" }, T("кВт·год")));
   if (f.left == null) return box.replaceChildren(head, h("p", { class: "sub-l" }, T`Поки немає: ${f.note}.`));
@@ -1175,7 +1176,8 @@ async function loadNowCharts() {
     PWD = D; if (VIEW === "now") pwPlot.fresh();        // left the page meanwhile: hidden boxes have no width to draw into
   } catch { if (seqIs("pw", my) && !PWD) $("#pwChart").replaceChildren(h("div", { class: "empty" }, T("Не вдалося завантажити історію"))); }
 }
-const lanesH = () => (innerWidth >= 1100 ? 300 : 250);
+// beside the forecast and the phases there is room for a taller chart
+const lanesH = () => (innerWidth < 1100 ? 250 : $("#sunNext").hidden || $(".duo").clientWidth < 900 ? 300 : 580);
 
 // ---------- charts ----------
 const RANGES = [[T("1 год"), 3600], [T("6 год"), 21600], [T("24 год"), 86400], [T("3 дні"), 259200], [T("7 днів"), 604800]];

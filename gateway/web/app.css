@@ -128,7 +128,7 @@ body.stale .flow .dot { display: none; } body.stale .flow .on > .fl { stroke: va
   .td dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; } .td dl > div:nth-child(2) { border-top: 0; }
 }
 @container (min-width: 900px) {
-  .duo { grid-template: "flow res" auto "flow day" 1fr "fc fc" auto "pw net" auto / minmax(0, 1.3fr) minmax(0, 1fr); gap: 24px 48px; } .duo:has(> #sunNext[hidden]) { grid-template-areas: "flow res" "flow day" "pw net"; grid-template-rows: auto 1fr auto; } .duo:has(> #reserve[hidden]) { grid-template-areas: "flow day" "flow day" "fc fc" "pw net"; } .duo:has(> #reserve[hidden]):has(> #sunNext[hidden]) { grid-template-areas: "flow day" "flow day" "pw net"; }
+  .duo { grid-template: "flow res" auto "flow day" 1fr "pw fc" auto "pw net" auto / minmax(0, 1.3fr) minmax(0, 1fr); gap: 24px 48px; } .duo:has(> #sunNext[hidden]) { grid-template-areas: "flow res" "flow day" "pw net"; grid-template-rows: auto 1fr auto; } .duo:has(> #reserve[hidden]) { grid-template-areas: "flow day" "flow day" "pw fc" "pw net"; } .duo:has(> #reserve[hidden]):has(> #sunNext[hidden]) { grid-template-areas: "flow day" "flow day" "pw net"; }
   .duo > #flowBox { grid-area: flow; } .duo:has(> #flowBox) > #reserve { grid-area: res; } .duo:has(> #flowBox) > .td { grid-area: day; align-self: start; } .duo > #gridBox { grid-area: net; } .duo > #pwBox { grid-area: pw; } .duo > #sunNext { grid-area: fc; }
   #pwBox, #gridBox { margin-top: 24px; } #flow { margin-top: 24px; }
 }
