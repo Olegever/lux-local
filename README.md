@@ -57,7 +57,7 @@
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/forecast-dark.webp">
-  <img src="docs/images/forecast-light.webp" width="460" alt="Картка прогнозу: скільки сонця ще буде сьогодні й завтра по годинах і порада на ніч">
+  <img src="docs/images/forecast-light.webp" width="460" alt="Картка прогнозу: скільки сонця буде сьогодні й завтра по годинах і порада на ніч">
 </picture>
 </div>
 

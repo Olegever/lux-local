@@ -1,6 +1,15 @@
 ## Українською
 
-**Нове у 0.1.1:** шлюз сам шукає донгл у домашній мережі, під час першого налаштування і тоді, коли роутер дав донглу іншу адресу. Серійні номери, як і раніше, вводите ви. Пошук перевірено на справжньому донглі: шлюз, запущений із неправильною адресою, знайшов його. **Ще не перевірено** справжню зміну адреси роутером і мережу, де є інший пристрій із таким самим відкритим портом.
+**Нове у 0.1.2.** Якщо маєте 0.1.1, варто оновитися.
+
+- **Зависання донгла.** Коли донгл замовкав, шлюз міг тримати з ним одразу два з'єднання, а донгл приймає лише одне. Це виправлено. Донгл і далі може замовкати, тоді шлюз під'єднується знову, а в журнал пише, чи відповідав донгл на ping.
+- **Надійніший запуск.** Пошкоджений файл більше не зупиняє шлюз, а повний диск не виглядає як втрата зв'язку з донглом.
+- **Безпечніше керування** (як і раніше, вимкнене). Ваші значення заряду повертаються, коли автоматика вимикається. З публічної адреси в інтернеті можна лише дивитися.
+- **Нова схема на «Зараз»:** намальоване обладнання, окремий провід на кожну фазу і CT на вводі мережі. Видно, на скільки вистачить батареї без мережі і скільки вона встигне зарядитися вночі.
+- **Новий вигляд сторінок** і прогноз сонця на весь день поруч із тим, що обіцяли вчора.
+- Сторінка швидше відкривається на телефоні.
+
+Якщо ви переносили базу даних на інший інвертор: тепер інший серійний номер потребує окремої теки `LUXLOCAL_HOME`.
 
 **Застосунок для Android** лежить у [випуску v0.1.0](https://github.com/Olegever/lux-local/releases/tag/v0.1.0), у цьому випуску його немає. Йому потрібен увімкнений шлюз.
 
@@ -12,7 +21,16 @@
 
 ## In English
 
-**New in 0.1.1:** the gateway finds the dongle in the home network by itself, on first setup and when the router gives the dongle another address. You still type the serial numbers. The search has been tried on a real dongle: a gateway started with a wrong address found it. **Not tried yet:** a real address change made by a router, and a network with another device that has the same port open.
+**New in 0.1.2.** If you run 0.1.1, it is worth updating.
+
+- **Dongle hangs.** When the dongle went silent, the gateway could hold two connections to it at once, and the dongle takes only one. This is fixed. The dongle may still go silent; the gateway then reconnects and logs whether the dongle answered ping.
+- **Sturdier start.** A damaged file no longer stops the gateway, and a full disk no longer looks like a lost dongle.
+- **Safer control** (still off by default). Your own charge values come back when the automation is switched off. From a public internet address the dashboard is view only.
+- **New scheme on "Now":** drawn equipment, a wire for each phase and the CT on the grid input. It shows how long the battery lasts without the grid and how full it will be after the night charge.
+- **New look of the pages**, and the solar forecast for the whole day beside what was forecast yesterday.
+- The page opens faster on a phone.
+
+If you reused one database for another inverter: another serial number now needs its own `LUXLOCAL_HOME` folder.
 
 **The Android app** is in [release v0.1.0](https://github.com/Olegever/lux-local/releases/tag/v0.1.0), not in this one. It needs a running gateway.
 
