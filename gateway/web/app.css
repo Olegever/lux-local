@@ -132,9 +132,9 @@ body.stale .flow .dot { display: none; } body.stale .flow .on > .fl { stroke: va
   .duo > #flowBox { grid-area: flow; } .duo:has(> #flowBox) > #reserve { grid-area: res; } .duo:has(> #flowBox) > .td { grid-area: day; align-self: start; } .duo > #gridBox { grid-area: net; } .duo > #pwBox { grid-area: pw; } .duo > #sunNext { grid-area: fc; }
   #pwBox, #gridBox { margin-top: 24px; } #flow { margin-top: 24px; }
 }
-.fc-d { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; } .fc-d span { font-size: 13px; color: var(--mut); } .fc-d b { display: block; font-size: 19px; line-height: 1.25; font-weight: 680; font-variant-numeric: tabular-nums; } .fc-d small { display: block; font-size: 13px; color: var(--mut); min-height: 1.35em; }
+.fc-d { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; } .fc-d span { font-size: 13px; color: var(--mut); } .fc-d b { display: block; font-size: 19px; line-height: 1.25; font-weight: 680; font-variant-numeric: tabular-nums; } .fc-d small { display: block; font-size: 13px; color: var(--mut); min-height: 1.35em; margin-bottom: 8px; }
 .fc { display: flex; flex-direction: column; } .fc-d { flex: 1; } .fc-d > div { display: flex; flex-direction: column; }
-.fc-b { display: flex; align-items: flex-end; gap: 2px; flex: 1; min-height: 56px; margin-top: 8px; border-bottom: 1px solid var(--line); } .fc-b i { flex: 1; min-height: 1px; border-radius: 2px 2px 0 0; background: var(--sun); } .fc-b i.next { opacity: .42; }
+.fc-b { display: flex; align-items: flex-end; gap: 2px; flex: none; height: 56px; margin-top: auto; border-bottom: 1px solid var(--line); } .fc-b i { flex: 1; min-height: 1px; border-radius: 2px 2px 0 0; background: var(--sun); } .fc-b i.next { opacity: .42; }
 .fc-x { display: flex; justify-content: space-between; margin-top: 3px; } .fc .fc-x span { font-size: 12px; font-variant-numeric: tabular-nums; } .fc .go-l { display: flex; align-items: center; margin: 12px 0 -8px; padding: 8px 0; min-height: 40px; border-top: 1px solid var(--line); font-size: 13px; color: var(--mut); text-decoration: none; } .fc .go-l span { flex: 1; } .fc .go-l b { color: var(--text); font-weight: 600; }
 
 /* the details of an object of the scheme */
