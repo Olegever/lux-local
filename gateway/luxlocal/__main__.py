@@ -27,6 +27,7 @@ from .ping import PingWatch
 from .lan import LanSite
 from .link import DongleLink, ReplayLink
 from .server import make_app
+from .stall import StallWatch
 from .store import Store
 from .wizard import Wizard
 
@@ -195,9 +196,11 @@ async def main(args):
     watcher = asyncio.create_task(watch_stop(stop, gw))
     link_watch = asyncio.create_task(gw.notifier.run(gw))
     pings = None if sim else asyncio.create_task(PingWatch(gw).run())
+    stalls = asyncio.create_task(StallWatch().run())
     try:
         await gw.run()
     finally:
+        stalls.cancel()
         watcher.cancel()
         link_watch.cancel()
         if pings:
