@@ -19,7 +19,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import backup, config, demo, i18n, notify
+from . import backup, config, demo, i18n, notify, priority
 from .auth import Auth, DemoAuth
 from .gateway import Gateway
 from .notify import Notifier
@@ -27,6 +27,7 @@ from .ping import PingWatch
 from .lan import LanSite
 from .link import DongleLink, ReplayLink
 from .server import make_app
+from .stall import StallWatch
 from .store import Store
 from .wizard import Wizard
 
@@ -148,6 +149,10 @@ async def main(args):
     logging.getLogger("luxlocal").removeHandler(early)
     for record in early.buffer:
         logging.getLogger().handle(record)
+    try:
+        priority.normal()
+    except Exception as e:                # only a wish: the gateway works without it too
+        logging.warning("priority: %s: %s", type(e).__name__, e)
     # before anything is touched: another gateway may be running on the same files, with the dongle's only connection
     if port_taken(cfg.http_host, cfg.http_port):
         refuse(ValueError(f"port {cfg.http_port} is taken: another copy of the gateway or another program is using it"))
@@ -195,9 +200,11 @@ async def main(args):
     watcher = asyncio.create_task(watch_stop(stop, gw))
     link_watch = asyncio.create_task(gw.notifier.run(gw))
     pings = None if sim else asyncio.create_task(PingWatch(gw).run())
+    stalls = asyncio.create_task(StallWatch().run())
     try:
         await gw.run()
     finally:
+        stalls.cancel()
         watcher.cancel()
         link_watch.cancel()
         if pings:

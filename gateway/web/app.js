@@ -55,15 +55,17 @@ const STALE_S = 45, DEAD_S = 120;
 // Where the chain is broken. "nopc": the phone hears nothing from the PC gateway (phone offline, Tailscale down,
 // PC off, a page restored from the browser's cache). "noinv": the gateway is up but the dongle does not answer.
 // In both cases the numbers on screen are old and are covered, so they cannot be taken for the current state.
+// The dongle often goes silent for some seconds: until DEAD_S the last figures stay, dimmed and marked as old ("stale").
 let SSE_ERR = true;
 const PC_QUIET_S = 35;                       // the gateway sends something at least every 20 s
 let WOKE = 0;                                // the page has just come back and waits for the first reading
+const relinking = () => (STATE?.status || {}).link !== "online";
 function conn() {
   const quiet = Date.now() / 1000 - RX;
   if (navigator.onLine !== false && Date.now() - WOKE < 4000) return "stale";
   if (navigator.onLine === false || SSE_ERR || quiet > PC_QUIET_S) return "nopc";
-  if ((STATE?.status || {}).link !== "online" || age() > DEAD_S) return "noinv";
-  return age() > STALE_S ? "stale" : "live";
+  if (age() > DEAD_S) return "noinv";
+  return relinking() || age() > STALE_S ? "stale" : "live";
 }
 const agoTxt = (sec) => { sec = Math.max(0, Math.round(sec)); if (sec < 90) return T`${sec} с`; const m = Math.round(sec / 60); return m < 60 ? T`${m} хв` : m < 2880 ? T`${Math.floor(m / 60)} год ${m % 60} хв` : T`${Math.round(m / 1440)} дн`; };
 const codeInfo = (a) => CODES[a.code] || { code: a.code, title: a.text || a.code, meaning: "", action: "", kind: a.kind, severity: a.kind === "fault" ? "fault" : "warn" };
@@ -156,8 +158,8 @@ function switchWarn() {
 
 // One sentence on whether all is well. Power and charge are not repeated here: the diagram right below shows them.
 function finding(n) {
-  const st = STATE.status || {};
-  if (st.link !== "online" || age() > DEAD_S) return [T("Немає зв'язку з інвертором"), STATE.t ? T`Останні дані о ${hm(STATE.t)}. Шлюз сам перепідключається.` : T("Шлюз підключається до донгла…")];
+  if (relinking() && age() <= DEAD_S) return [T("Перепідключаюся до інвертора"), T("Зв'язок перервався, шлюз відновлює його сам.")];
+  if (relinking() || age() > DEAD_S) return [T("Немає зв'язку з інвертором"), STATE.t ? T`Останні дані о ${hm(STATE.t)}. Шлюз сам перепідключається.` : T("Шлюз підключається до донгла…")];
   if (V("soc") == null && V("mode") == null) return [T("Чекаю на перші дані"), T("Шлюз на зв'язку з інвертором, але показників ще немає.")];
   const al = (STATE.alarms || []).map(codeInfo), lim = LIM(), join = (...x) => x.filter(Boolean).join(". ");
   const fault = al.find((c) => c.severity === "fault");

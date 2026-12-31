@@ -155,6 +155,8 @@
   "Останні дані о {0} — {1} тому. Цифри нижче — не поточний стан.": "Last data at {0}, {1} ago. The numbers below are not the current state.",
   "Від запуску шлюзу донгл ще не віддав жодних даних, тож показати нічого.": "The dongle has sent no data since the gateway started, so there is nothing to show.",
   "Немає зв'язку з шлюзом": "No connection to the gateway",
+  "Перепідключаюся до інвертора": "Reconnecting to the inverter",
+  "Зв'язок перервався, шлюз відновлює його сам.": "The link broke off, the gateway is restoring it on its own.",
   "Шлюз не бачить інвертор": "The gateway cannot see the inverter",
   "Телефон без інтернету. ": "This device is offline. ",
   "Телефон не отримує даних від ПК (Tailscale, ПК або його мережа). ": "This device gets no data from the gateway (Tailscale, the gateway computer or its network). ",
