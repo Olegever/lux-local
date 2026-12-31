@@ -19,7 +19,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import backup, config, demo, i18n, notify
+from . import backup, config, demo, i18n, notify, priority
 from .auth import Auth, DemoAuth
 from .gateway import Gateway
 from .notify import Notifier
@@ -149,6 +149,10 @@ async def main(args):
     logging.getLogger("luxlocal").removeHandler(early)
     for record in early.buffer:
         logging.getLogger().handle(record)
+    try:
+        priority.normal()
+    except Exception as e:                # only a wish: the gateway works without it too
+        logging.warning("priority: %s: %s", type(e).__name__, e)
     # before anything is touched: another gateway may be running on the same files, with the dongle's only connection
     if port_taken(cfg.http_host, cfg.http_port):
         refuse(ValueError(f"port {cfg.http_port} is taken: another copy of the gateway or another program is using it"))
