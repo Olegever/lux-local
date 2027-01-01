@@ -103,6 +103,7 @@ class Limiter:
         self.changed = self.raised = -1e9
         self.ceiling, self.ceiling_until = None, 0.0
         self.why = ""
+        self.over = False      # the last answer only brings the power down to the usual one: the grid itself is fine
 
     def shift(self, d: float):
         """The PC clock was set back by d seconds: the pauses must not grow by that much."""
@@ -136,13 +137,14 @@ class Limiter:
             self.why = f"фаза {top.upper()}: {amps[top]:.0f} А з {breaker:.0f} А автомата"
         charging = sum(v.get("rect_w_" + p) or 0 for p in "rst") > 200
 
-        if power > cfg["max_kw"]:                 # the owner's own upper limit does not wait for anything
-            self.why = "більше за звичайну потужність"
-            return cfg["max_kw"]
+        self.over = False
         if low and charging and power > cfg["min_kw"] and t - self.low_since >= self.LOW_S and t - self.changed >= self.SETTLE_S:
             if worst < cfg["low_v"] - self.DEEP_V:
                 return cfg["min_kw"]
-            return max(cfg["min_kw"], round(power - cfg["step_kw"], 1))
+            return max(cfg["min_kw"], round(min(power, cfg["max_kw"]) - cfg["step_kw"], 1))
+        if power > cfg["max_kw"]:                 # the owner's own upper limit does not wait for anything
+            self.over, self.why = True, "більше за звичайну потужність"
+            return cfg["max_kw"]
         if good and power < cfg["max_kw"] and t - self.good_since >= self.GOOD_S and t - self.changed >= self.GOOD_S:
             self.why = f"напруга добра, найнижча {worst:.0f} В"
             up = cfg["max_kw"] if not charging else min(cfg["max_kw"], round(power + cfg["step_kw"], 1))
@@ -596,8 +598,9 @@ class Automation:
         if want > now and self.gw.power_stale(t):      # the phase load is not known now: never charge harder on old numbers
             return
         if not auto:
-            # advice changes nothing on the grid, so only the first step of an episode makes sense
-            if want < now and t - self.advised > self.ADVICE_S:
+            # advice changes nothing on the grid, so only the first step of an episode makes sense.
+            # A power above the usual one on a good grid is the owner's choice: nothing to advise
+            if want < now and not limiter.over and t - self.advised > self.ADVICE_S:
                 self.advised = t
                 self._event(t, "advice_power", f"Порада: зменшити заряд від мережі з {num(now)} до {num(want)} кВт ({self.limiter.why})")
             return
