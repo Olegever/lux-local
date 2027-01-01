@@ -166,7 +166,7 @@ class Notifier:
         self._last_on: dict[str, str] = {}
         self._muted: set[str] = set()                 # tags whose "on" was held back: their "off" is not sent either
         self._tasks: set[asyncio.Task] = set()
-        self._link_told = False
+        self._link_told = self._hang_told = False
 
     # ---- files: notifications are not worth a gateway that does not start ----------
     def _load_settings(self) -> dict:
@@ -370,14 +370,18 @@ class Notifier:
         return None if 200 <= status < 300 else f"HTTP {status}"
 
     # ---- the link to the dongle: silence makes no events, so it is watched by the clock ------------
-    def check_link(self, last_ok: float | None, started: float, t: float):
+    def check_link(self, last_ok: float | None, started: float, t: float, hung: bool = False):
         quiet_for = t - (last_ok or started)
+        if hung and not self._hang_told:
+            self._hang_told = self._link_told = True
+            self._since.setdefault("link", t - quiet_for)
+            self.push(Message("link", "Донгл завис", "Він відхиляє кожне підключення. Вийміть донгл з інвертора на 10 секунд і вставте знову, шлюз підключиться сам.", "link"), t)
         if not self._link_told and quiet_for > LINK_LOST_S:
             self._link_told = True
             self._since["link"] = t - quiet_for
             self.push(Message("link", "Немає зв'язку з інвертором", f"Шлюз не отримує даних уже {dur(quiet_for)}. Інші сповіщення не надходитимуть, доки зв'язок не відновиться.", "link"), t)
-        elif self._link_told and quiet_for < 60:
-            self._link_told = False
+        elif self._link_told and quiet_for < 60 and not hung:
+            self._link_told = self._hang_told = False
             self.push(Message("link", "Зв'язок з інвертором відновлено", f"Даних не було {dur(t - self._since.pop('link', t))}.", "link"), t)
 
     async def run(self, gw):
@@ -385,7 +389,7 @@ class Notifier:
         while True:
             await asyncio.sleep(15)
             try:
-                self.check_link(gw.status.get("last_ok"), started, time.time())
+                self.check_link(gw.status.get("last_ok"), started, time.time(), bool(gw.status.get("hung")))
             except Exception:
                 log.exception("link watch")
 

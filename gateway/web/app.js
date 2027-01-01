@@ -59,12 +59,13 @@ const STALE_S = 45, DEAD_S = 120;
 let SSE_ERR = true;
 const PC_QUIET_S = 35;                       // the gateway sends something at least every 20 s
 let WOKE = 0;                                // the page has just come back and waits for the first reading
+const hung = () => !!(STATE?.status || {}).hung;      // the dongle closes every connection until somebody pulls it out
 const relinking = () => (STATE?.status || {}).link !== "online";
 function conn() {
   const quiet = Date.now() / 1000 - RX;
   if (navigator.onLine !== false && Date.now() - WOKE < 4000) return "stale";
   if (navigator.onLine === false || SSE_ERR || quiet > PC_QUIET_S) return "nopc";
-  if (age() > DEAD_S) return "noinv";
+  if (age() > DEAD_S || hung()) return "noinv";
   return relinking() || age() > STALE_S ? "stale" : "live";
 }
 const agoTxt = (sec) => { sec = Math.max(0, Math.round(sec)); if (sec < 90) return T`${sec} с`; const m = Math.round(sec / 60); return m < 60 ? T`${m} хв` : m < 2880 ? T`${Math.floor(m / 60)} год ${m % 60} хв` : T`${Math.round(m / 1440)} дн`; };
@@ -158,6 +159,7 @@ function switchWarn() {
 
 // One sentence on whether all is well. Power and charge are not repeated here: the diagram right below shows them.
 function finding(n) {
+  if (hung()) return [T("Донгл завис"), T("Вийміть донгл з інвертора на 10 секунд і вставте знову. Шлюз підключиться сам.")];
   if (relinking() && age() <= DEAD_S) return [T("Перепідключаюся до інвертора"), T("Зв'язок перервався, шлюз відновлює його сам.")];
   if (relinking() || age() > DEAD_S) return [T("Немає зв'язку з інвертором"), STATE.t ? T`Останні дані о ${hm(STATE.t)}. Шлюз сам перепідключається.` : T("Шлюз підключається до донгла…")];
   if (V("soc") == null && V("mode") == null) return [T("Чекаю на перші дані"), T("Шлюз на зв'язку з інвертором, але показників ще немає.")];
@@ -214,9 +216,10 @@ function renderHeader() {
     const last = STATE.t ? T`Останні дані о ${hm(STATE.t)} — ${agoTxt(age())} тому. Цифри нижче — не поточний стан.`
       : T("Від запуску шлюзу донгл ще не віддав жодних даних, тож показати нічого.");
     $("#offPeek").hidden = !STATE.t;
-    setText("#offTitle", c === "nopc" ? T("Немає зв'язку з шлюзом") : T("Шлюз не бачить інвертор"));
+    setText("#offTitle", c === "nopc" ? T("Немає зв'язку з шлюзом") : hung() ? T("Донгл завис") : T("Шлюз не бачить інвертор"));
     setText("#offSub", c === "nopc"
       ? T`${navigator.onLine === false ? T("Телефон без інтернету. ") : T("Телефон не отримує даних від ПК (Tailscale, ПК або його мережа). ")}${last} Перепідключаюся…`
+      : hung() ? T`Донгл є в мережі, але відхиляє кожне підключення. ${last} Вийміть донгл з інвертора на 10 секунд і вставте знову. Шлюз підключиться сам.`
       : T`Шлюз на ПК працює, але донгл не відповідає. ${last} Шлюз сам перепідключається${age() > 1800 || !STATE.t ? T("; якщо це триває довго — вимкніть і ввімкніть живлення донгла") : ""}.`);
     $("#offPeek").textContent = document.body.classList.contains("peek") ? T("Сховати старі дані") : T("Показати останні дані");
   }
