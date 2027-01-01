@@ -270,7 +270,6 @@ class Automation:
         self.limiter = Limiter()
         self._revision = dict.fromkeys(DEFAULTS, 0)
         self.retry_at = self.advised = -1e9
-        self.advised_over = None              # the power above the usual one that the advice has already named
         self.refused = 0
         self._unclear = dict.fromkeys(DEFAULTS, 0)
         self._back = {p: (-1e9, 0) for p in DEFAULTS}       # giving back: not before, failed tries so far
@@ -592,8 +591,6 @@ class Automation:
             return
         auto = self.mode("limiter") == "auto"
         now = word / 10
-        if now <= self.cfg["limiter"]["max_kw"]:
-            self.advised_over = None
         limiter = self.limiter
         want = limiter.update(t, v, now, self.cfg["limiter"], self.gw.notifier.breaker_a if self.gw.notifier else None)
         if want is None or round(want * 10) == word:
@@ -602,13 +599,9 @@ class Automation:
             return
         if not auto:
             # advice changes nothing on the grid, so only the first step of an episode makes sense.
-            # A setting above the usual power is no event: said once, and it never holds back the advice about a weak grid
-            if limiter.over:
-                say, self.advised_over = self.advised_over != word, word
-            else:
-                say = want < now and t - self.advised > self.ADVICE_S
-                self.advised = t if say else self.advised
-            if say:
+            # A power above the usual one on a good grid is the owner's choice: nothing to advise
+            if want < now and not limiter.over and t - self.advised > self.ADVICE_S:
+                self.advised = t
                 self._event(t, "advice_power", f"Порада: зменшити заряд від мережі з {num(now)} до {num(want)} кВт ({self.limiter.why})")
             return
         if await self._write(t, POWER, round(want * 10), limiter.why, up=want > now) and self.limiter is limiter:

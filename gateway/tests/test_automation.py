@@ -153,26 +153,29 @@ class LimiterTest(Bench):
             self.assertIn(self.codes(gw).count("advice_power"), (1, 2))
         self.go(sim, body, enabled=False)                       # advice works while writing is off
 
-    def test_power_above_the_usual_is_advised_once_and_hides_no_weak_grid(self):
+    def test_power_above_the_usual_is_the_owners_choice_until_the_grid_is_weak(self):
         sim = SimInverter(volts=250, sag=1, power_kw=9)
         async def body(gw):
             self.on(gw, "advise", max_kw=6)
             texts = lambda: [e["text"] for e in gw.store.events(0, 4e9, ["auto"]) if e["code"] == "advice_power"]
             await self.run_for(gw, sim, 120)
-            self.assertEqual(len(texts()), 1)                   # a good grid: one line, not one every half an hour
-            self.assertIn("з 9 до 6", texts()[0])
+            self.assertEqual(texts(), [])                       # a good grid: nothing to say
             sim.volts = 210                                     # 9 kW: 201 V
             await self.run_for(gw, sim, 5)
             self.assertEqual(sum("фаза" in x and "з 9 до 5" in x for x in texts()), 1)
             sim.volts = 190                                     # 181 V
             await self.run_for(gw, sim, 40)
             self.assertEqual(sum("фаза" in x and "з 9 до 1" in x for x in texts()), 1)
-            sim.h[66] = 60
-            await self.run_for(gw, sim, 1)
-            sim.volts, sim.h[66] = 250, 90                      # raised again later: worth a new line
-            await self.run_for(gw, sim, 5)
-            self.assertEqual(sum("звичайну" in x for x in texts()), 2)
+            self.assertFalse([x for x in texts() if "звичайну" in x])
             self.assertEqual(sim.writes, [])
+        self.go(sim, body)
+
+    def test_auto_brings_a_higher_power_down_to_the_usual_one(self):
+        sim = SimInverter(volts=250, sag=1, power_kw=9)
+        async def body(gw):
+            self.on(gw, max_kw=6)
+            await self.run_for(gw, sim, 2)
+            self.assertEqual(sim.writes, [(66, 60)])
         self.go(sim, body)
 
     def test_auto_needs_the_owners_config(self):
