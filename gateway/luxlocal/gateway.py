@@ -24,6 +24,7 @@ log = logging.getLogger("luxlocal.gateway")
 
 
 STORAGE_TELL_S = 60.0                 # a lock of a few seconds is not worth a message
+HUNG_AFTER = 3                        # dials in a row that the dongle closed at once
 STORAGE_RETRY_S = 4.0                 # one attempt per cycle while the database cannot be written
 
 
@@ -178,6 +179,8 @@ class Gateway:
     def stop(self):
         self._stop.set()
         self._wake.set()
+        if hurry := getattr(self.link, "hurry", None):
+            hurry.set()
         self._notify("stop")            # wake the live streams so they end and the web server can shut down
 
     # ---- the database may fail while the dongle is fine ----------------------
@@ -352,6 +355,7 @@ class Gateway:
                 except Exception:
                     log.exception("recording link error")
                 await self.link.close()
+                self._watch_hang()
                 self._notify()
                 if await self._find_moved():
                     backoff = 5.0
@@ -362,13 +366,21 @@ class Gateway:
         await self.link.close()
 
     async def _find_moved(self) -> bool:
-        if not self.finder or not self._lost or self._stop.is_set():
-            return False
+        if not self.finder or not self._lost or self._stop.is_set() or self.status.get("hung"):
+            return False                      # a hung dongle is where it was, and a search would only knock on it once more
         try:
             return await self.finder(self._lost)
         except Exception as e:                # never die
             log.warning("search for the dongle: %s: %s", type(e).__name__, e)
             return False
+
+    def _watch_hang(self):
+        """A dongle that served us before and now closes every connection comes back only after it is pulled out."""
+        if self.owner and getattr(self.link, "closed", 0) >= HUNG_AFTER and not self.status.get("hung"):
+            t = self.store.clock.now()
+            self.status["hung"] = t
+            log.warning("the dongle hangs: it closes every connection")
+            self.journal(t, "link", "dongle_hung", "Донгл завис: він у мережі, але відхиляє кожне підключення")
 
     async def _connect(self):
         self._set_link("connecting")
@@ -388,6 +400,7 @@ class Gateway:
                 if is_link_failure(e) or self.profile is None:
                     raise
                 log.warning("model not read, keeping %s: %s: %s", self.profile, type(e).__name__, e)
+        self.status.pop("hung", None)
         self._skip_until.clear()                      # a fresh link gets every block retried
         self._fails.clear()
         self._set_link("online")

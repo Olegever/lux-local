@@ -44,9 +44,20 @@ def one_session(base):
 
     A dongle that went silent does not answer the TLS goodbye. asyncio then keeps the old TCP connection open for
     30 s, while the library has already forgotten it and the gateway dials again after 5 s.
+
+    Every new session is a risk: the E-WiFi ENC dongle (V3.02) sometimes stops to accept local connections after one and
+    stays so until it is pulled out. So the library does not dial again by itself either: one dial, and the gateway waits.
     """
     class OneSession(base):
         _opened = None
+        _used = False
+
+        async def connect(self):
+            if self._used and not self.is_connected:
+                from pylxpweb.transports.exceptions import TransportConnectionError
+                raise TransportConnectionError("the dongle closed the connection")
+            await super().connect()
+            self._used = True
 
         def drop(self):
             """Close the TCP connection now, whether or not the dongle has said goodbye."""
@@ -58,19 +69,34 @@ def one_session(base):
             if self._opened is not None:          # the library reconnects by itself after a broken frame
                 self.drop()
                 await asyncio.sleep(0.1)          # let the old connection really close first
-            reader, writer = await super()._open_connection(ssl_context)
+            # the library allows 3 s for the handshake: over weak Wi-Fi it hangs up on a dongle that is still at work
+            tls = {"ssl": ssl_context, "ssl_handshake_timeout": self._timeout} if ssl_context is not None else {}
+            reader, writer = await asyncio.wait_for(asyncio.open_connection(self._host, self._port, **tls), self._timeout)
             self._opened = writer.transport
             return reader, writer
     return OneSession
 
 
+def closed_by_dongle(e: BaseException | None) -> bool:
+    """The dongle took the call and closed it: it is in the network, but does not serve. Not a timeout, not a closed port."""
+    while e is not None:
+        if isinstance(e, (TimeoutError, ConnectionRefusedError)):
+            return False
+        if isinstance(e, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)) or getattr(e, "winerror", None) == 64:
+            return True
+        e = e.__cause__
+    return False
+
+
 async def hang_up(dev):
+    t0 = time.monotonic()
     try:
         await asyncio.wait_for(dev.disconnect(), CLOSE_WAIT)
     except Exception:
         pass
     finally:
         dev.drop()
+        log.info("hung up in %.2f s", time.monotonic() - t0)
 
 
 class DongleLink:
@@ -79,6 +105,8 @@ class DongleLink:
         self.dev = None
         self.lock = asyncio.Lock()
         self.verified = False
+        self.hurry = asyncio.Event()  # the gateway is stopping: do not wait long for a late answer
+        self.closed = 0               # dials in a row that the dongle took and closed at once
 
     asked = None                      # when the read that is still waiting was sent (ping.py)
     identify = True                   # a real inverter: ask which model it is (models.py)
@@ -96,19 +124,22 @@ class DongleLink:
         dev = one_session(DongleTransport)(host=self.cfg.dongle_host, port=self.cfg.dongle_port,
                                            dongle_serial=self.cfg.dongle_serial, inverter_serial=self.cfg.inverter_serial,
                                            inverter_family=InverterFamily.LXP, use_ssl=True,
-                                           timeout=self.cfg.io_timeout, connection_retries=1)
+                                           timeout=self.patience, connection_retries=1)
         dev.split_phase = False
+        t0 = time.monotonic()
         try:
             async with asyncio.timeout(self.cfg.io_timeout * 3):
                 await dev.connect()
                 sn = await dev.read_serial_number()
             if sn != self.cfg.inverter_serial:
                 raise LinkError(f"inverter serial mismatch: {sn!r}")
-        except BaseException:
+        except BaseException as e:
+            self.closed = self.closed + 1 if closed_by_dongle(e) else 0
+            log.info("dial failed after %.2f s: %r", time.monotonic() - t0, e.__cause__ or e)
             # release the half-open connection, or the library keeps sharing the stale socket
             await hang_up(dev)
             raise
-        self.dev, self.verified = dev, True
+        self.dev, self.verified, self.closed = dev, True, 0
         log.info("connected to %s, serial verified", self.cfg.dongle_host)
 
     async def close(self):
@@ -120,6 +151,28 @@ class DongleLink:
     def connected(self) -> bool:
         return self.dev is not None
 
+    @property
+    def patience(self) -> float:
+        return self.cfg.io_timeout * 3
+
+    async def _answer(self, coro):
+        """A late answer is better than a new session: TCP sends lost packets again, over weak Wi-Fi that takes seconds."""
+        t0, task, hurry = time.monotonic(), asyncio.ensure_future(coro), asyncio.ensure_future(self.hurry.wait())
+        try:
+            await asyncio.wait({task}, timeout=self.cfg.io_timeout)
+            if not task.done():
+                await asyncio.wait({task, hurry}, timeout=self.patience - self.cfg.io_timeout, return_when=asyncio.FIRST_COMPLETED)
+                if not task.done():
+                    raise TimeoutError(f"no answer in {time.monotonic() - t0:.0f} s")
+                if not task.exception():
+                    log.info("late answer after %.1f s, the connection is kept", time.monotonic() - t0)
+            return task.result()
+        finally:
+            hurry.cancel()
+            if not task.done():
+                task.cancel()
+                await asyncio.wait({task}, timeout=CLOSE_WAIT)
+
     async def read(self, space: str, addr: int, count: int) -> list[int]:
         if self.dev is None:
             raise LinkError("not connected")
@@ -127,7 +180,7 @@ class DongleLink:
             fn = self.dev._read_input_registers if space == "input" else self.dev._read_holding_registers
             self.asked = time.monotonic()
             try:
-                words = await asyncio.wait_for(fn(addr, count), self.cfg.io_timeout)
+                words = await self._answer(fn(addr, count))
             finally:
                 self.asked = None
         words = list(words)

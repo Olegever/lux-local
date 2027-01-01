@@ -132,7 +132,8 @@ To remove the gateway altogether: on Windows uninstall LuxLocal under "Installed
 | **The dongle did not answer** | Check the address and both numbers. Close the local mode of the LuxPower app and any other program that reads the inverter |
 | **The dongle did not accept the encrypted connection** | Check the dongle's serial number. Old dongles without encryption are not supported yet |
 | Everything is right, but there is still no answer | Unplug the dongle, wait half a minute and plug it back in |
-| Data stopped after it had worked | The gateway reconnects by itself and, if the router gave the dongle another address, finds it (the search repeats every 10 minutes, later once an hour). If that does not help, check the address in the router. If the address is the same, the dongle may hang: restart it in the LuxPower app (local settings of the dongle) or unplug it and plug it back in |
+| Data stopped after it had worked | The gateway reconnects by itself and, if the router gave the dongle another address, finds it (the search repeats every 10 minutes, later once an hour). If that does not help, check the address in the router. |
+| **The dongle hangs** | The dongle is in the network but closes every local connection; data may still go to the LuxPower cloud. Pull the dongle out of the inverter for 10 seconds and plug it back in |
 | Raw registers instead of readings | Your model has no checked map yet. Download the file for the developers on that page and [send it to us](from-source.en.md#a-new-inverter-model): it has no serial number |
 | The phone does not open the home address | Use `https`, not `http`, and port 48891. On Windows, mark the network as private |
 | No notifications | See what the Notifications page says. The address must have a trusted certificate |
